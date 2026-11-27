@@ -9,6 +9,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\View\View;
 
 class AuthenticatedSessionController extends Controller
@@ -17,9 +18,21 @@ class AuthenticatedSessionController extends Controller
     {
         return view('auth.login');
     }
-
     public function store(Request $request): RedirectResponse
     {
+                // LOGIN RATE LIMITING
+        $throttleKey = strtolower($request->input('lrn')
+            ?? $request->input('employee_id')
+            ?? $request->input('email')
+            ?? 'unknown') . '|' . $request->ip();
+
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+
+            return back()->withErrors([
+                'email' => "Too many login attempts. Please try again in {$seconds} seconds.",
+            ]);
+        }
         // 1. STUDENT LOGIN - LRN and password
         if ($request->input('login_type') === 'student' || $request->filled('lrn')) {
             $request->validate([
@@ -36,17 +49,18 @@ class AuthenticatedSessionController extends Controller
                 ->first();
 
             if (! $user || ! Hash::check($request->password, $user->password)) {
+                 RateLimiter::hit($throttleKey, 60);
                 return back()->withErrors([
                     'lrn' => 'Invalid LRN or password.',
                 ])->onlyInput('lrn');
             }
 
             Auth::guard('web')->login($user, false);
+            RateLimiter::clear($throttleKey);
             $request->session()->regenerate();
 
             return redirect()->route('student.dashboard');
         }
-
         // 2. TEACHER LOGIN - Employee ID and password
         if ($request->input('login_type') === 'teacher' || $request->filled('employee_id')) {
             $request->validate([
@@ -59,11 +73,13 @@ class AuthenticatedSessionController extends Controller
             if ($teacher && Hash::check($request->password, $teacher->password)) {
                 Auth::guard('web')->logout();
                 Auth::guard('teacher')->login($teacher, false);
+                RateLimiter::clear($throttleKey);
 
                 $request->session()->regenerate();
 
                 return redirect()->route('teacher.dashboard');
             }
+            RateLimiter::hit($throttleKey, 60);
 
             return back()->withErrors([
                 'employee_id' => 'Invalid Employee ID or password.',
@@ -86,16 +102,17 @@ class AuthenticatedSessionController extends Controller
             $field => $login,
             'password' => $request->password,
         ], $request->boolean('remember'))) {
+            RateLimiter::clear($throttleKey);
             $request->session()->regenerate();
 
             return redirect()->intended(route('dashboard', absolute: false));
         }
+        RateLimiter::hit($throttleKey, 60);
 
         return back()->withErrors([
             'email' => 'Invalid email/username or password.',
         ])->onlyInput('email');
     }
-
     public function destroy(Request $request): RedirectResponse
     {
         Auth::guard('web')->logout();
