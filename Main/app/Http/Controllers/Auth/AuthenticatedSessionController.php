@@ -20,7 +20,7 @@ class AuthenticatedSessionController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        // 1. STUDENT LOGIN -> LRN and Password
+        // 1. STUDENT LOGIN - LRN and password
         if ($request->input('login_type') === 'student' || $request->filled('lrn')) {
             $request->validate([
                 'lrn' => ['required', 'digits:12'],
@@ -47,43 +47,63 @@ class AuthenticatedSessionController extends Controller
             return redirect()->route('student.dashboard');
         }
 
-
-        // 2. TEACHER LOGIN -> Queries 'teachers' table by employee_id directly
+        // 2. TEACHER LOGIN - Employee ID and password
         if ($request->input('login_type') === 'teacher' || $request->filled('employee_id')) {
             $request->validate([
                 'employee_id' => ['required', 'string'],
-                'password'    => ['required', 'string'],
+                'password' => ['required', 'string'],
             ]);
 
-            // Query teachers table directly
             $teacher = Teacher::where('employee_id', $request->employee_id)->first();
 
-if ($teacher && Hash::check($request->password, $teacher->password)) {
+            if ($teacher && Hash::check($request->password, $teacher->password)) {
+                Auth::guard('web')->logout();
+                Auth::guard('teacher')->login($teacher, false);
 
-    Auth::guard('web')->logout();
-    Auth::guard('teacher')->login($teacher, false);
+                $request->session()->regenerate();
 
-    $request->session()->regenerate();
-
-    return redirect()->route('teacher.dashboard');
-}
+                return redirect()->route('teacher.dashboard');
+            }
 
             return back()->withErrors([
                 'employee_id' => 'Invalid Employee ID or password.',
             ])->onlyInput('employee_id');
         }
 
-        return back();
+        // 3. EMAIL / USERNAME LOGIN
+        $request->validate([
+            'email' => ['required', 'string'],
+            'password' => ['required', 'string'],
+        ]);
+
+        $login = $request->input('email');
+
+        $field = filter_var($login, FILTER_VALIDATE_EMAIL)
+            ? 'email'
+            : 'username';
+
+        if (Auth::guard('web')->attempt([
+            $field => $login,
+            'password' => $request->password,
+        ], $request->boolean('remember'))) {
+            $request->session()->regenerate();
+
+            return redirect()->intended(route('dashboard', absolute: false));
+        }
+
+        return back()->withErrors([
+            'email' => 'Invalid email/username or password.',
+        ])->onlyInput('email');
     }
 
-public function destroy(Request $request): RedirectResponse
-{
-    Auth::guard('web')->logout();
-    Auth::guard('teacher')->logout();
+    public function destroy(Request $request): RedirectResponse
+    {
+        Auth::guard('web')->logout();
+        Auth::guard('teacher')->logout();
 
-    $request->session()->invalidate();
-    $request->session()->regenerateToken();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
 
-    return redirect('/');
-}
+        return redirect('/');
+    }
 }

@@ -19,13 +19,21 @@ Route::get('/', function () {
 */
 
 Route::get('/dashboard', function () {
-    return match (auth()->user()->role) {
+
+    $user = auth()->user();
+
+    if (! $user) {
+        abort(403);
+    }
+
+    return match ($user->role) {
         'admin' => redirect()->route('admin.dashboard'),
         'teacher' => redirect()->route('teacher.dashboard'),
         'parent' => redirect()->route('parent.dashboard'),
         'student' => redirect()->route('student.dashboard'),
         default => abort(403),
     };
+
 })->middleware(['auth', 'verified'])->name('dashboard');
 
 /*
@@ -58,29 +66,25 @@ Route::middleware(['auth:teacher'])
         Route::get('/dashboard', [TeacherController::class, 'dashboard'])
             ->name('dashboard');
 
-        // My Students - teammate's design with database integration
+        // My Students
         Route::get('/my-students', function () {
 
             $teacher = auth('teacher')->user();
 
             abort_unless((bool) $teacher, 403);
 
-            // Get only this teacher's classes
             $classes = $teacher->classes()
                 ->withCount('students')
                 ->orderBy('class_name')
                 ->get();
 
-            // Search and class filter values
             $search = trim(request('search', ''));
             $classFilter = request('class', '');
 
-            // Get students belonging to this teacher's classes
             $students = \App\Models\Student::query()
                 ->with('schoolClass')
                 ->whereIn('class_id', $classes->pluck('id'))
 
-                // Filter by selected class
                 ->when($classFilter, function ($query) use ($classFilter, $classes) {
                     $classIds = $classes
                         ->where('class_name', $classFilter)
@@ -89,7 +93,6 @@ Route::middleware(['auth:teacher'])
                     $query->whereIn('class_id', $classIds);
                 })
 
-                // Search by student name or LRN
                 ->when($search, function ($query) use ($search) {
                     $query->where(function ($q) use ($search) {
                         $q->where('first_name', 'like', "%{$search}%")
@@ -151,32 +154,50 @@ Route::middleware(['auth:teacher'])
         Route::post('/messages', [MessageController::class, 'store'])
             ->name('messages.store');
 
+        // Send message to a student
         Route::post('/messages/send', function (\Illuminate\Http\Request $request) {
-            try {
-                $request->validate([
-                    'student_user_id' => 'required',
-                    'message' => 'required|string|max:1000',
-                ]);
 
-                $studentUser = \App\Models\User::find($request->student_user_id);
-                $studentRecord = \App\Models\Student::where('lrn', $studentUser?->lrn ?? '')->first();
+            $teacher = auth('teacher')->user();
 
-                $msg = \App\Models\TeacherMessage::create([
-                    'student_id' => $studentRecord?->id ?? $request->student_user_id,
-                    'student_user_id' => $request->student_user_id,
-                    'teacher_id' => auth('teacher')->id(),
-                    'sender' => 'teacher',
-                    'message' => $request->message,
-                    'is_read' => true,
-                ]);
+            abort_unless($teacher, 403);
 
-                return response()->json([
-                    'status' => 'sent',
-                    'time' => $msg->created_at->format('g:i A'),
-                ]);
-            } catch (\Throwable $e) {
-                return response()->json(['error' => $e->getMessage()], 500);
-            }
+            $validated = $request->validate([
+                'student_user_id' => ['required', 'integer', 'exists:users,id'],
+                'message' => ['required', 'string', 'max:1000'],
+            ]);
+
+            $studentUser = \App\Models\User::query()
+                ->whereKey($validated['student_user_id'])
+                ->where('role', 'student')
+                ->whereNotNull('lrn')
+                ->firstOrFail();
+
+            $studentRecord = \App\Models\Student::query()
+                ->with('schoolClass')
+                ->where('lrn', $studentUser->lrn)
+                ->firstOrFail();
+
+            abort_unless(
+                $studentRecord->schoolClass &&
+                (int) $studentRecord->schoolClass->teacher_id === (int) $teacher->id,
+                403,
+                'You are not authorized to message this student.'
+            );
+
+            $msg = \App\Models\TeacherMessage::create([
+                'student_id' => $studentRecord->id,
+                'student_user_id' => $studentUser->id,
+                'teacher_id' => $teacher->id,
+                'sender' => 'teacher',
+                'message' => $validated['message'],
+                'is_read' => false,
+            ]);
+
+            return response()->json([
+                'status' => 'sent',
+                'time' => $msg->created_at->format('g:i A'),
+            ]);
+
         })->name('messages.send');
 
         // DepEd Reports
@@ -187,7 +208,7 @@ Route::middleware(['auth:teacher'])
         // Class Settings
         Route::get('/class-settings', [ClassSettingsController::class, 'index'])
             ->name('class-settings');
-            
+
         Route::post('/class-settings', [ClassSettingsController::class, 'store'])
             ->name('class-settings.store');
 
@@ -248,6 +269,7 @@ Route::middleware(['auth', 'verified', 'role:student'])
     ->prefix('student')
     ->name('student.')
     ->group(function () {
+
         Route::get('/dashboard', function () {
             return view('student.dashboard');
         })->name('dashboard');
@@ -256,28 +278,46 @@ Route::middleware(['auth', 'verified', 'role:student'])
             return view('student.grades');
         })->name('grades');
 
-        // Send message to teacher
+        // Send message to the student's assigned teacher
         Route::post('/messages/send', function (\Illuminate\Http\Request $request) {
-            try {
-                $request->validate([
-                    'teacher_id' => 'required',
-                    'message' => 'required|string|max:1000',
-                ]);
 
-                $studentRecord = \App\Models\Student::where('lrn', auth()->user()->lrn ?? '')->first();
+            $validated = $request->validate([
+                'message' => ['required', 'string', 'max:1000'],
+            ]);
 
-                \App\Models\TeacherMessage::create([
-                    'student_id' => $studentRecord?->id ?? auth()->id(),
-                    'student_user_id' => auth()->id(),
-                    'teacher_id' => $request->teacher_id,
-                    'sender' => 'student',
-                    'message' => $request->message,
-                ]);
+            $studentUser = auth()->user();
 
-                return response()->json(['status' => 'sent']);
-            } catch (\Throwable $e) {
-                return response()->json(['error' => $e->getMessage()], 500);
-            }
+            abort_unless(
+                $studentUser && $studentUser->role === 'student' && $studentUser->lrn,
+                403,
+                'Your student account is not linked to a student record.'
+            );
+
+            $studentRecord = \App\Models\Student::query()
+                ->with('schoolClass.teacher')
+                ->where('lrn', $studentUser->lrn)
+                ->firstOrFail();
+
+            $teacher = $studentRecord->schoolClass?->teacher;
+
+            abort_unless(
+                $teacher,
+                403,
+                'You do not have an assigned teacher.'
+            );
+
+            \App\Models\TeacherMessage::create([
+                'student_id' => $studentRecord->id,
+                'student_user_id' => $studentUser->id,
+                'teacher_id' => $teacher->id,
+                'sender' => 'student',
+                'message' => $validated['message'],
+            ]);
+
+            return response()->json([
+                'status' => 'sent',
+            ]);
+
         })->name('messages.send');
 
         // Student Profile
@@ -299,6 +339,7 @@ Route::middleware(['auth', 'verified', 'role:student'])
 */
 
 Route::middleware('auth')->group(function () {
+
     Route::get('/profile', [ProfileController::class, 'edit'])
         ->name('profile.edit');
 
