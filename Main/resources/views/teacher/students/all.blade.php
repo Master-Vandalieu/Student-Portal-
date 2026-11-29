@@ -3,18 +3,35 @@
 <div
     x-data="{
         activeModalStudent: null,
-        showAddStudentModal: false,
-        showStudentDetailModal: false,
+showAddStudentModal: false,
+showStudentDetailModal: false,
+
+showEditStudentModal: false,
+editStudent: {
+    id: '',
+    first_name: '',
+    middle_name: '',
+    last_name: '',
+    lrn: '',
+    date_of_birth: '',
+    gender: '',
+    address: ''
+},
         studentRecipients: @js($students->map(fn ($student) => [
             'lrn' => $student->lrn,
             'name' => trim($student->first_name . ' ' . ($student->middle_name ?? '') . ' ' . $student->last_name),
             'class' => $student->schoolClass->class_name ?? 'No class assigned',
         ])->values()),
 
-        openStudent(st) {
-            this.activeModalStudent = st;
-            this.showStudentDetailModal = true;
-        }
+openStudent(st) {
+    this.activeModalStudent = st;
+    this.showStudentDetailModal = true;
+},
+
+openEditStudent(st) {
+    this.editStudent = { ...st };
+    this.showEditStudentModal = true;
+}
     }"
 >
 
@@ -151,38 +168,56 @@
                         </div>
                     </div>
 
-                    <!-- Actions -->
-                    <div class="pt-3 border-t border-slate-100 flex items-center justify-between">
-                        <button type="button" 
-                                @click="openStudent(@js([
-                                    'name' => trim($student->first_name . ' ' . ($student->middle_name ?? '') . ' ' . $student->last_name),
-                                    'lrn' => $student->lrn,
-                                    'class' => $student->schoolClass->class_name ?? 'No class assigned',
-                                    'gender' => $student->gender ?? 'Not provided',
-                                    'address' => $student->address ?? 'Not provided',
-                                    'dob' => $student->date_of_birth
-                                        ? \Carbon\Carbon::parse($student->date_of_birth)->format('F d, Y')
-                                        : 'Not provided'
-                                ]))"
+<!-- Actions -->
+<div class="pt-3 border-t border-slate-100 flex items-center justify-between">
 
-                                class="text-xs font-bold text-slate-600 hover:text-sky-600 transition flex items-center space-x-1 cursor-pointer">
-                            <i class="fa-solid fa-address-card text-xs"></i>
-                            <span>View Profile</span>
-                        </button>
+    <button type="button"
+            @click="openStudent(@js([
+                'name' => trim($student->first_name . ' ' . ($student->middle_name ?? '') . ' ' . $student->last_name),
+                'lrn' => $student->lrn,
+                'class' => $student->schoolClass->class_name ?? 'No class assigned',
+                'gender' => $student->gender ?? 'Not provided',
+                'address' => $student->address ?? 'Not provided',
+                'dob' => $student->date_of_birth
+                    ? \Carbon\Carbon::parse($student->date_of_birth)->format('F d, Y')
+                    : 'Not provided'
+            ]))"
+            class="text-xs font-bold text-slate-600 hover:text-sky-600 transition flex items-center space-x-1 cursor-pointer">
+        <i class="fa-solid fa-address-card text-xs"></i>
+        <span>View Profile</span>
+    </button>
 
-                        
-                        <button
-                            type="button"
-                            @click="$dispatch('open-message', {
-                                lrn: @js($student->lrn),
-                                students: studentRecipients
-                            })"
-                            class="px-3.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold transition cursor-pointer"
-                        >
-                            <i class="fa-solid fa-comment-dots text-xs mr-1"></i> Message
-                        </button>
+    <!-- Edit Student -->
+<button
+    type="button"
+    @click="openEditStudent(@js([
+        'id' => $student->id,
+        'first_name' => $student->first_name,
+        'middle_name' => $student->middle_name ?? '',
+        'last_name' => $student->last_name,
+        'lrn' => $student->lrn,
+        'date_of_birth' => $student->date_of_birth
+            ? \Carbon\Carbon::parse($student->date_of_birth)->format('Y-m-d')
+            : '',
+        'gender' => $student->gender ?? '',
+        'address' => $student->address ?? '',
+    ]))"
+    class="text-xs font-bold text-amber-600 hover:text-amber-700 transition flex items-center space-x-1 cursor-pointer">
+    <i class="fa-solid fa-pen-to-square"></i>
+    <span>Edit</span>
+</button>
 
-                    </div>
+    <button
+        type="button"
+        @click="$dispatch('open-message', {
+            lrn: @js($student->lrn),
+            students: studentRecipients
+        })"
+        class="px-3.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold transition cursor-pointer">
+        <i class="fa-solid fa-comment-dots text-xs mr-1"></i> Message
+    </button>
+
+</div>
 
                 </div>
             @empty
@@ -248,6 +283,145 @@
             </div>
         </div>
         </template>
+
+
+        <!-- Edit Student Modal -->
+        <template x-teleport="body">
+            <div
+                x-show="showEditStudentModal"
+                x-transition.opacity
+                @keydown.window.escape="showEditStudentModal = false"
+                class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-[60]"
+                style="display: none;"
+            >
+                <div
+                    @click.away="showEditStudentModal = false"
+                    class="bg-white rounded-3xl p-6 sm:p-7 max-w-lg w-full shadow-2xl max-h-[90vh] overflow-y-auto"
+                >
+                    <div class="flex items-center justify-between mb-5">
+                        <div>
+                            <h2 class="text-lg font-extrabold text-slate-900">Edit Student</h2>
+                            <p class="text-xs text-slate-500">Update the student's personal information.</p>
+                        </div>
+
+                        <button
+                            type="button"
+                            @click="showEditStudentModal = false"
+                            class="text-slate-400 hover:text-slate-700 text-xl"
+                        >
+                            &times;
+                        </button>
+                    </div>
+
+                    <form
+                        method="POST"
+                        :action="'{{ route('teacher.students.update', ['studentId' => '__STUDENT_ID__']) }}'.replace('__STUDENT_ID__', editStudent.id)"
+                        class="space-y-4"
+                    >
+                        @csrf
+                        @method('PUT')
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">First Name</label>
+                            <input
+                                type="text"
+                                name="first_name"
+                                x-model="editStudent.first_name"
+                                required
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            >
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Middle Name</label>
+                            <input
+                                type="text"
+                                name="middle_name"
+                                x-model="editStudent.middle_name"
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            >
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Last Name</label>
+                            <input
+                                type="text"
+                                name="last_name"
+                                x-model="editStudent.last_name"
+                                required
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            >
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">LRN (12 digits)</label>
+                            <input
+                                type="text"
+                                name="lrn"
+                                x-model="editStudent.lrn"
+                                inputmode="numeric"
+                                maxlength="12"
+                                minlength="12"
+                                pattern="[0-9]{12}"
+                                required
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            >
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Date of Birth</label>
+                            <input
+                                type="date"
+                                name="date_of_birth"
+                                x-model="editStudent.date_of_birth"
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            >
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Gender</label>
+                            <select
+                                name="gender"
+                                x-model="editStudent.gender"
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            >
+                                <option value="">Select gender</option>
+                                <option value="Male">Male</option>
+                                <option value="Female">Female</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Address</label>
+                            <textarea
+                                name="address"
+                                x-model="editStudent.address"
+                                rows="3"
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            ></textarea>
+                        </div>
+
+                        <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                            <button
+                                type="button"
+                                @click="showEditStudentModal = false"
+                                class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+                            >
+                                Cancel
+                            </button>
+
+                            <button
+                                type="submit"
+                                class="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
+                            >
+                                Save Changes
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </template>
+
 
     </div>
 </div>

@@ -1,4 +1,4 @@
-
+﻿
 <x-teacher-layout active="class-settings" title="Class Settings">
 
     <!-- Page Header -->
@@ -22,10 +22,17 @@
     </header>
 
     <div
-        x-data="{
-            showAddStudentModal: false,
-            selectedClassId: ''
-        }"
+x-data="{
+    showAddStudentModal: false,
+    selectedClassId: '',
+
+    showEditClassModal: false,
+    editClassId: '',
+    editGradeLevel: '',
+    editSection: '',
+    editRoom: '',
+    editSchoolYear: ''
+}"
         class="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6"
     >
 
@@ -217,8 +224,10 @@
                 </div>
             </div>
 
-            
+
             @forelse($classes as $class)
+
+
 
                 <div class="border border-slate-200/80 rounded-2xl p-5 mb-4 last:mb-0 hover:border-sky-200 transition">
 
@@ -235,7 +244,7 @@
                                 </h3>
 
                                 <p class="text-xs font-semibold text-slate-500 mt-1">
-                                    {{ $class->grade_level }} · {{ $class->section }}
+                                    {{ $class->grade_level }} Â· {{ $class->section }}
                                 </p>
 
                                 <div class="flex flex-wrap gap-x-4 gap-y-2 mt-3 text-xs text-slate-500">
@@ -254,27 +263,55 @@
 
                         <div class="flex flex-wrap items-center gap-2 self-start">
 
-                            <div class="flex items-center gap-2 text-xs font-bold bg-sky-50 text-sky-700 px-4 py-2.5 rounded-xl">
-                                <i class="fa-solid fa-users"></i>
+    <!-- Student Count -->
+    <div class="flex items-center gap-2 text-xs font-bold bg-sky-50 text-sky-700 px-4 py-2.5 rounded-xl">
+        <i class="fa-solid fa-users"></i>
 
-                                {{ $class->students_count }}
-                                {{ $class->students_count === 1 ? 'Student' : 'Students' }}
-                            </div>
+        {{ $class->students_count }}
+        {{ $class->students_count === 1 ? 'Student' : 'Students' }}
+    </div>
 
-                            <button
-                                type="button"
-                                @click="selectedClassId = '{{ $class->id }}'; showAddStudentModal = true"
-                                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition"
-                            >
-                                <i class="fa-solid fa-user-plus"></i>
-                                Add Student
-                            </button>
+    <!-- Edit Class Button -->
 
+<!-- View Class Button -->
+<a
+    href="{{ route('teacher.classes.show', $class->id) }}"
+    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold transition"
+>
+    <i class="fa-solid fa-eye"></i>
+    View Class
+</a>
+
+    <button
+        type="button"
+        @click="
+            editClassId = {{ $class->id }};
+            editGradeLevel = @js($class->grade_level);
+            editSection = @js($class->section);
+            editRoom = @js($class->room ?? '');
+            editSchoolYear = @js($class->school_year);
+            showEditClassModal = true;
+        "
+        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition"
+    >
+        <i class="fa-solid fa-pen-to-square"></i>
+        Edit Class
+    </button>
+
+    <!-- Add Student Button -->
+    <button
+        type="button"
+        @click="selectedClassId = '{{ $class->id }}'; showAddStudentModal = true"
+        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition"
+    >
+        <i class="fa-solid fa-user-plus"></i>
+        Add Student
+    </button>
+
+</div>
                         </div>
 
                     </div>
-
-                </div>
 
             @empty
 
@@ -515,7 +552,144 @@
             </template>
 
 
+            <!-- Edit Class Modal -->
+            <template x-teleport="body">
+                <div
+                    x-show="showEditClassModal"
+                    x-cloak
+                    x-transition.opacity
+                    @keydown.escape.window="showEditClassModal = false"
+                    @click.self="showEditClassModal = false"
+                    class="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 p-4"
+                >
+                    <div
+                        x-show="showEditClassModal"
+                        x-transition
+                        class="w-full max-w-xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl shadow-2xl"
+                    >
 
+                        <!-- Modal Header -->
+                        <div class="flex items-center justify-between p-6 border-b border-slate-100">
+                            <div>
+                                <h2 class="text-lg font-extrabold text-slate-900">
+                                    Edit Class
+                                </h2>
+                                <p class="text-sm text-slate-500 mt-1">
+                                    Update your classroom information.
+                                </p>
+                            </div>
+
+                            <button
+                                type="button"
+                                @click="showEditClassModal = false"
+                                class="w-9 h-9 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+                            >
+                                <i class="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+
+                        <!-- Edit Form -->
+                        <form
+                            method="POST"
+                            :action="'{{ route('teacher.class-settings.update', ['classId' => '__CLASS_ID__']) }}'.replace('__CLASS_ID__', editClassId)"
+                            class="p-6 space-y-5"
+                        >
+                            @csrf
+                            @method('PUT')
+
+                            <!-- Grade Level -->
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-2">
+                                    Grade Level <span class="text-red-500">*</span>
+                                </label>
+
+                                <select
+                                    name="grade_level"
+                                    x-model="editGradeLevel"
+                                    required
+                                    class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 focus:bg-white"
+                                >
+                                    <option value="">Select grade level</option>
+
+                                    @foreach(['Kindergarten', 'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6'] as $grade)
+                                        <option value="{{ $grade }}">{{ $grade }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <!-- Section -->
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-2">
+                                    Section <span class="text-red-500">*</span>
+                                </label>
+
+                                <input
+                                    type="text"
+                                    name="section"
+                                    x-model="editSection"
+                                    maxlength="255"
+                                    required
+                                    class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 focus:bg-white"
+                                    placeholder="Enter section name"
+                                >
+                            </div>
+
+                            <!-- Room -->
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-2">
+                                    Room
+                                </label>
+
+                                <input
+                                    type="text"
+                                    name="room"
+                                    x-model="editRoom"
+                                    maxlength="255"
+                                    class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 focus:bg-white"
+                                    placeholder="Room number (optional)"
+                                >
+                            </div>
+
+                            <!-- School Year -->
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-2">
+                                    School Year <span class="text-red-500">*</span>
+                                </label>
+
+                                <input
+                                    type="text"
+                                    name="school_year"
+                                    x-model="editSchoolYear"
+                                    maxlength="255"
+                                    required
+                                    class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 focus:bg-white"
+                                    placeholder="e.g. 2026-2027"
+                                >
+                            </div>
+
+                            <!-- Modal Actions -->
+                            <div class="flex justify-end gap-3 pt-4 border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    @click="showEditClassModal = false"
+                                    class="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-bold hover:bg-slate-50 transition"
+                                >
+                                    Cancel
+                                </button>
+
+                                <button
+                                    type="submit"
+                                    class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold transition"
+                                >
+                                    <i class="fa-solid fa-save"></i>
+                                    Update Class
+                                </button>
+                            </div>
+
+                        </form>
+                    </div>
+                </div>
+            </template>
         </section>
 
     </div>

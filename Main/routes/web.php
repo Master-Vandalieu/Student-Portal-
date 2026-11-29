@@ -62,6 +62,10 @@ Route::middleware(['auth:teacher'])
     ->name('teacher.')
     ->group(function () {
 
+    // View Class
+        Route::get('/classes/{classId}', [ClassSettingsController::class, 'show'])
+            ->name('classes.show');
+
         // Dashboard
         Route::get('/dashboard', [TeacherController::class, 'dashboard'])
             ->name('dashboard');
@@ -212,9 +216,24 @@ Route::middleware(['auth:teacher'])
         Route::post('/class-settings', [ClassSettingsController::class, 'store'])
             ->name('class-settings.store');
 
+            Route::put('/class-settings/{classId}', [ClassSettingsController::class, 'update'])
+            ->name('class-settings.update');
+
+            // Delete Class
+        Route::delete('/class-settings/{classId}', [ClassSettingsController::class, 'destroy'])
+    ->name('class-settings.destroy');
+
         // Student Enrollment
         Route::post('/my-students', [StudentController::class, 'store'])
             ->name('students.store');
+
+            // Edit Student
+        Route::put('/my-students/{studentId}', [StudentController::class, 'update'])
+    ->name('students.update');
+
+// Remove Student from Class
+        Route::delete('/my-students/{studentId}', [StudentController::class, 'removeFromClass'])
+    ->name('students.remove');
 
         /*
         |--------------------------------------------------------------------------
