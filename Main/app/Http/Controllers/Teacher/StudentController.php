@@ -70,9 +70,7 @@ class StudentController extends Controller
             ]);
         });
 
-        return redirect()
-            ->route('teacher.class-settings')
-            ->with('success', 'Student enrolled successfully!');
+        return back()->with('success', 'Student enrolled and login account created successfully!');
     }
 
     /**
@@ -148,7 +146,7 @@ class StudentController extends Controller
     }
 
     /**
-     * Remove a student from the class without deleting their records.
+     * Delete a student and their linked login account.
      */
     public function removeFromClass($studentId)
     {
@@ -159,14 +157,14 @@ class StudentController extends Controller
             ->whereIn('class_id', $teacher->classes()->pluck('id'))
             ->firstOrFail();
 
-        $classId = $student->class_id;
+        DB::transaction(function () use ($student) {
+            User::where('lrn', $student->lrn)
+                ->where('role', 'student')
+                ->delete();
 
-        $student->update([
-            'class_id' => null,
-        ]);
+            $student->delete();
+        });
 
-        return redirect()
-            ->route('teacher.classes.show', $classId)
-            ->with('success', 'Student has been removed from this class.');
+        return back()->with('success', 'Student and login credentials deleted successfully.');
     }
 }

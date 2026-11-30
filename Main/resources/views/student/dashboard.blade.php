@@ -74,22 +74,58 @@
     $adviserName = $adviser
         ? trim($adviser->first_name . ' ' . $adviser->last_name)
         : 'Unassigned Teacher';
+
+    // Real-time assignments from the teacher for this student's class/section
+    $classAssignments = $studentRecord?->class_id
+        ? \App\Models\Assignment::where('class_id', $studentRecord->class_id)
+            ->orderByRaw('due_date IS NULL, due_date ASC')
+            ->latest()
+            ->get()
+        : collect();
 @endphp
 <body class="bg-skyBg min-h-screen text-darkText font-sans antialiased overflow-x-hidden"
       x-data="{ 
           showModal: false, 
+          showAssignmentDetailModal: false,
+          selectedAssignment: null,
           showTeacherModal: false,
           showScheduleModal: false,
           showHelpModal: false,
           showToast: false,
           teacherMessage: '',
           sendingMessage: false,
-          taskDone: false, 
+          completedIds: JSON.parse(localStorage.getItem('gradely_completed_assignments_{{ $studentRecord?->id ?? 'guest' }}') || '[]'),
+          totalAssignmentsCount: {{ $classAssignments->count() }},
           stars: 125,
           sidebarCollapsed: localStorage.getItem('gradely_student_sidebar_collapsed') === 'true',
           mobileSidebarOpen: false,
           showQuickFind: false,
           quickSearchQuery: '',
+          isCompleted(id) {
+              return this.completedIds.includes(id);
+          },
+          toggleCompleted(id, points) {
+              if (this.completedIds.includes(id)) {
+                  this.completedIds = this.completedIds.filter(item => item !== id);
+                  this.stars = Math.max(0, this.stars - Number(points || 0));
+              } else {
+                  this.completedIds.push(id);
+                  this.stars += Number(points || 0);
+              }
+              localStorage.setItem('gradely_completed_assignments_{{ $studentRecord?->id ?? 'guest' }}', JSON.stringify(this.completedIds));
+          },
+          get validCompletedCount() {
+              const currentIds = @js($classAssignments->pluck('id')->values());
+              return this.completedIds.filter(id => currentIds.includes(id)).length;
+          },
+          get progressPercent() {
+              if (this.totalAssignmentsCount === 0) return 0;
+              return Math.round((this.validCompletedCount / this.totalAssignmentsCount) * 100);
+          },
+          openAssignment(assignment) {
+              this.selectedAssignment = assignment;
+              this.showAssignmentDetailModal = true;
+          },
           toggleSidebar() {
               this.sidebarCollapsed = !this.sidebarCollapsed;
               localStorage.setItem('gradely_student_sidebar_collapsed', this.sidebarCollapsed);
@@ -133,6 +169,51 @@
         'gradeLevel' => $gradeLevel,
         'sectionName' => $sectionName,
     ])
+
+    <!-- Dynamic Assignment Details Modal -->
+    <template x-teleport="body">
+        <div x-show="showAssignmentDetailModal"
+             x-transition.opacity
+             @keydown.window.escape="showAssignmentDetailModal = false"
+             class="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50"
+             style="display: none;">
+            <div @click.away="showAssignmentDetailModal = false"
+                 class="bg-white rounded-[2rem] p-6 sm:p-7 max-w-md w-full shadow-2xl border-4 border-kidOrange/30 space-y-4">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <span class="inline-block text-[10px] font-bold uppercase px-2.5 py-1 rounded-full bg-orange-100 text-orange-700 mb-1.5"
+                              x-text="selectedAssignment?.subject"></span>
+                        <h3 class="text-xl font-bold text-darkText" x-text="selectedAssignment?.title"></h3>
+                    </div>
+                    <button type="button" @click="showAssignmentDetailModal = false" class="text-gray-400 hover:text-gray-700 text-2xl leading-none cursor-pointer">&times;</button>
+                </div>
+
+                <div class="bg-slate-50 rounded-2xl p-4 space-y-2 text-xs text-gray-600 border border-slate-100">
+                    <p><strong class="text-darkText">Due Date:</strong> <span x-text="selectedAssignment?.due_date || 'No due date'"></span></p>
+                    <p><strong class="text-darkText">Points:</strong> <span x-text="(selectedAssignment?.total_points || 0) + ' ⭐'"></span></p>
+                    <p><strong class="text-darkText">Status:</strong> <span x-text="selectedAssignment?.status"></span></p>
+                    <div class="pt-2 border-t border-slate-200/70">
+                        <strong class="text-darkText block mb-1">Teacher's Instructions:</strong>
+                        <p class="text-gray-700 whitespace-pre-line" x-text="selectedAssignment?.description || 'Follow your teacher\'s instructions in class.'"></p>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button"
+                            @click="showAssignmentDetailModal = false"
+                            class="px-4 py-2 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-100 cursor-pointer">
+                        Close
+                    </button>
+                    <button type="button"
+                            @click="toggleCompleted(selectedAssignment.id, selectedAssignment.total_points); showAssignmentDetailModal = false"
+                            :class="isCompleted(selectedAssignment?.id) ? 'bg-gray-200 text-gray-700 hover:bg-gray-300' : 'bg-kidGreen text-white hover:bg-emerald-500'"
+                            class="px-5 py-2.5 rounded-xl text-xs font-bold shadow-sm transition cursor-pointer">
+                        <span x-text="isCompleted(selectedAssignment?.id) ? 'Mark as Not Done' : 'Mark as Done ✓'"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </template>
 
     <!-- Quick Find Global Modal (Ctrl+K / Cmd+K) -->
     @include('student.partials.quick-find')
@@ -334,71 +415,85 @@
                     <!-- Main Content Area -->
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
 
-                        <!-- Today's Homework Checklist (Left 2 Columns) -->
+                        <!-- Dynamic Today's Homework Checklist (Left 2 Columns) -->
                         <div id="homework" class="md:col-span-2 bg-slate-50 border-2 border-slate-100 p-6 rounded-3xl flex flex-col justify-between">
                             <div>
                                 <div class="flex items-center justify-between mb-4">
                                     <h2 class="text-xl font-bold text-darkText flex items-center gap-2">
                                         <i class="fa-solid fa-list-check text-kidOrange"></i> Today's Homework
                                     </h2>
-                                    <span class="bg-kidOrange/20 text-kidOrange font-bold px-3 py-1 rounded-full text-xs" 
-                                          x-text="taskDone ? '3 / 3 Done' : '2 / 3 Done'"></span>
+                                    <span class="bg-kidOrange/20 text-kidOrange font-bold px-3 py-1 rounded-full text-xs"
+                                          x-text="validCompletedCount + ' / ' + totalAssignmentsCount + ' Done'"></span>
                                 </div>
 
                                 <div class="space-y-3">
-                                    <!-- Homework 1 -->
-                                    <div class="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between">
-                                        <div class="flex items-center space-x-3">
-                                            <span class="w-8 h-8 bg-kidGreen text-white rounded-full flex items-center justify-center font-bold text-sm">✓</span>
-                                            <div>
-                                                <h4 class="font-bold text-sm text-gray-800 line-through">Math Worksheet #4</h4>
-                                                <p class="text-xs text-gray-500">Adding and Subtracting</p>
-                                            </div>
-                                        </div>
-                                        <span class="text-xs font-bold text-kidGreen bg-kidGreen/10 px-3 py-1 rounded-xl">+10 ⭐</span>
-                                    </div>
+                                    @forelse($classAssignments as $index => $assignment)
+                                        @php
+                                            $assignmentPayload = [
+                                                'id' => $assignment->id,
+                                                'title' => $assignment->title,
+                                                'subject' => $assignment->subject,
+                                                'description' => $assignment->description,
+                                                'due_date' => $assignment->due_date ? $assignment->due_date->format('M d, Y') : 'No due date',
+                                                'total_points' => $assignment->total_points,
+                                                'status' => $assignment->status,
+                                            ];
+                                        @endphp
 
-                                    <!-- Homework 2 -->
-                                    <div class="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between">
-                                        <div class="flex items-center space-x-3">
-                                            <span class="w-8 h-8 bg-kidGreen text-white rounded-full flex items-center justify-center font-bold text-sm">✓</span>
-                                            <div>
-                                                <h4 class="font-bold text-sm text-gray-800 line-through">Read "The Hungry Caterpillar"</h4>
-                                                <p class="text-xs text-gray-500">10 mins reading time</p>
-                                            </div>
-                                        </div>
-                                        <span class="text-xs font-bold text-kidGreen bg-kidGreen/10 px-3 py-1 rounded-xl">+15 ⭐</span>
-                                    </div>
+                                        <div class="bg-white p-4 rounded-2xl shadow-sm transition-all duration-300"
+                                             :class="isCompleted({{ $assignment->id }}) ? 'border border-gray-100' : 'border-2 border-kidOrange/40'">
+                                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                                <div class="flex items-start sm:items-center space-x-3">
+                                                    <button type="button"
+                                                            @click="toggleCompleted({{ $assignment->id }}, {{ $assignment->total_points }})"
+                                                            class="w-8 h-8 shrink-0 rounded-full flex items-center justify-center font-bold text-sm transition-colors duration-300 cursor-pointer"
+                                                            :class="isCompleted({{ $assignment->id }}) ? 'bg-kidGreen text-white' : 'bg-gray-200 text-gray-500 hover:bg-kidOrange hover:text-white'">
+                                                        <span x-text="isCompleted({{ $assignment->id }}) ? '✓' : '{{ $index + 1 }}'"></span>
+                                                    </button>
 
-                                    <!-- Homework 3 (Interactive) -->
-                                    <div class="bg-white p-4 rounded-2xl shadow-sm transition-all duration-300"
-                                         :class="taskDone ? 'border border-gray-100' : 'border-2 border-kidOrange/40'">
-                                        
-                                        <div class="flex items-center justify-between">
-                                            <div class="flex items-center space-x-3">
-                                                <span class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm transition-colors duration-300"
-                                                      :class="taskDone ? 'bg-kidGreen text-white' : 'bg-gray-200 text-gray-400'"
-                                                      x-text="taskDone ? '✓' : '3'"></span>
-                                                <div>
-                                                    <h4 class="font-bold text-sm" 
-                                                        :class="taskDone ? 'text-gray-800 line-through' : 'text-darkText'">Draw Your Favorite Animal</h4>
-                                                    <p class="text-xs text-gray-500">Art Class Assignment (MAPEH)</p>
+                                                    <div>
+                                                        <div class="flex flex-wrap items-center gap-2">
+                                                            <h4 class="font-bold text-sm"
+                                                                :class="isCompleted({{ $assignment->id }}) ? 'text-gray-800 line-through' : 'text-darkText'">
+                                                                {{ $assignment->title }}
+                                                            </h4>
+                                                            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-orange-100 text-orange-700">
+                                                                {{ $assignment->subject }}
+                                                            </span>
+                                                            @if($assignment->status === 'Graded')
+                                                                <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                                                                    Graded
+                                                                </span>
+                                                            @endif
+                                                        </div>
+
+                                                        <p class="text-xs text-gray-500 mt-0.5">
+                                                            {{ $assignment->description ?: 'Class assignment' }}
+                                                            &bull; Due: <strong class="text-gray-700">{{ $assignment->due_date ? $assignment->due_date->format('M d, Y') : 'No due date' }}</strong>
+                                                        </p>
+                                                    </div>
+                                                </div>
+
+                                                <div class="flex items-center gap-2 self-end sm:self-center shrink-0">
+                                                    <span class="text-xs font-bold px-3 py-1 rounded-xl"
+                                                          :class="isCompleted({{ $assignment->id }}) ? 'text-kidGreen bg-kidGreen/10' : 'text-amber-600 bg-amber-50'">
+                                                        +{{ $assignment->total_points }} ⭐
+                                                    </span>
+
+                                                    <button type="button"
+                                                            @click="openAssignment(@js($assignmentPayload))"
+                                                            class="bg-kidOrange hover:bg-orange-500 text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-sm transition cursor-pointer">
+                                                        <span x-text="isCompleted({{ $assignment->id }}) ? 'View' : 'Start Now!'"></span>
+                                                    </button>
                                                 </div>
                                             </div>
-
-                                            <template x-if="!taskDone">
-                                                <button @click="showModal = true" 
-                                                        class="bg-kidOrange hover:bg-orange-500 text-white font-bold text-xs px-4 py-2 rounded-xl shadow-sm transition cursor-pointer">
-                                                    Start Now!
-                                                </button>
-                                            </template>
-
-                                            <template x-if="taskDone">
-                                                <span class="text-xs font-bold text-kidGreen bg-kidGreen/10 px-3 py-1 rounded-xl">+20 ⭐</span>
-                                            </template>
                                         </div>
-                                    </div>
-
+                                    @empty
+                                        <div class="bg-white p-8 rounded-2xl border border-dashed border-slate-200 text-center space-y-1">
+                                            <p class="font-bold text-sm text-gray-600">No homework assigned yet! 🎉</p>
+                                            <p class="text-xs text-gray-400">Assignments posted by {{ $adviserName }} for {{ $gradeLevel }} &bull; {{ $sectionName }} will appear here automatically.</p>
+                                        </div>
+                                    @endforelse
                                 </div>
                             </div>
 
@@ -406,11 +501,11 @@
                             <div class="mt-6 pt-4 border-t border-gray-200">
                                 <div class="flex justify-between items-center mb-1 text-xs font-bold text-gray-600">
                                     <span>Daily Goal Progress</span>
-                                    <span x-text="taskDone ? '100%' : '66%'"></span>
+                                    <span x-text="progressPercent + '%'"></span>
                                 </div>
                                 <div class="w-full bg-gray-200 h-4 rounded-full overflow-hidden p-0.5">
                                     <div class="bg-gradient-to-r from-kidYellow to-kidGreen h-full rounded-full transition-all duration-500" 
-                                         :style="taskDone ? 'width: 100%' : 'width: 66%'"></div>
+                                         :style="'width: ' + progressPercent + '%'"></div>
                                 </div>
                             </div>
                         </div>
