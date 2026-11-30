@@ -5,6 +5,17 @@
         activeModalStudent: null,
         showAddStudentModal: false,
         showStudentDetailModal: false,
+        showEditStudentModal: false,
+        editStudent: {
+            id: '',
+            first_name: '',
+            middle_name: '',
+            last_name: '',
+            lrn: '',
+            date_of_birth: '',
+            gender: '',
+            address: ''
+        },
         studentRecipients: @js($students->map(fn ($student) => [
             'lrn' => $student->lrn,
             'name' => trim($student->first_name . ' ' . ($student->middle_name ?? '') . ' ' . $student->last_name),
@@ -14,6 +25,11 @@
         openStudent(st) {
             this.activeModalStudent = st;
             this.showStudentDetailModal = true;
+        },
+
+        openEditStudent(st) {
+            this.editStudent = { ...st };
+            this.showEditStudentModal = true;
         }
     }"
 >
@@ -40,15 +56,18 @@
                 </div>
             </div>
 
-            
             <!-- Header Quick Actions -->
             <div class="flex items-center space-x-2 flex-wrap">
                 <a href="{{ route('teacher.class-settings') }}"
-                class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition shadow-2xs">
+                   class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition shadow-2xs">
                     Manage Classes
                 </a>
 
-                
+                <button type="button"
+                        @click="showAddStudentModal = true"
+                        class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition cursor-pointer">
+                    <i class="fa-solid fa-user-plus mr-1 text-[11px]"></i> Add Student
+                </button>
 
                 <button type="button"
                         @click="showMessageModal = true"
@@ -60,6 +79,23 @@
     </header>
 
     <div class="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+
+        @if(session('success'))
+            <div class="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-bold text-emerald-800">
+                {{ session('success') }}
+            </div>
+        @endif
+
+        @if($errors->any())
+            <div class="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-700 space-y-1">
+                <p class="font-bold">Please fix the following errors:</p>
+                <ul class="list-disc list-inside">
+                    @foreach($errors->all() as $error)
+                        <li>{{ $error }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
 
         <!-- Filters & Search Toolbar -->
         <div class="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-xs space-y-4">
@@ -152,8 +188,9 @@
                     </div>
 
                     <!-- Actions -->
-                    <div class="pt-3 border-t border-slate-100 flex items-center justify-between">
-                        <button type="button" 
+                    <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+
+                        <button type="button"
                                 @click="openStudent(@js([
                                     'name' => trim($student->first_name . ' ' . ($student->middle_name ?? '') . ' ' . $student->last_name),
                                     'lrn' => $student->lrn,
@@ -164,21 +201,52 @@
                                         ? \Carbon\Carbon::parse($student->date_of_birth)->format('F d, Y')
                                         : 'Not provided'
                                 ]))"
-
                                 class="text-xs font-bold text-slate-600 hover:text-sky-600 transition flex items-center space-x-1 cursor-pointer">
                             <i class="fa-solid fa-address-card text-xs"></i>
-                            <span>View Profile</span>
+                            <span>View</span>
                         </button>
 
-                        
+                        <!-- Edit Student -->
+                        <button
+                            type="button"
+                            @click="openEditStudent(@js([
+                                'id' => $student->id,
+                                'first_name' => $student->first_name,
+                                'middle_name' => $student->middle_name ?? '',
+                                'last_name' => $student->last_name,
+                                'lrn' => $student->lrn,
+                                'date_of_birth' => $student->date_of_birth
+                                    ? \Carbon\Carbon::parse($student->date_of_birth)->format('Y-m-d')
+                                    : '',
+                                'gender' => $student->gender ?? '',
+                                'address' => $student->address ?? '',
+                            ]))"
+                            class="text-xs font-bold text-amber-600 hover:text-amber-700 transition flex items-center space-x-1 cursor-pointer">
+                            <i class="fa-solid fa-pen-to-square"></i>
+                            <span>Edit</span>
+                        </button>
+
+                        <!-- Delete Student -->
+                        <form method="POST"
+                              action="{{ route('teacher.students.remove', $student->id) }}"
+                              onsubmit="return confirm('Delete {{ addslashes($student->first_name . ' ' . $student->last_name) }} and their login account? This cannot be undone.');"
+                              class="inline">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit"
+                                    class="text-xs font-bold text-red-600 hover:text-red-700 transition flex items-center space-x-1 cursor-pointer">
+                                <i class="fa-solid fa-trash-can"></i>
+                                <span>Delete</span>
+                            </button>
+                        </form>
+
                         <button
                             type="button"
                             @click="$dispatch('open-message', {
                                 lrn: @js($student->lrn),
                                 students: studentRecipients
                             })"
-                            class="px-3.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold transition cursor-pointer"
-                        >
+                            class="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold transition cursor-pointer">
                             <i class="fa-solid fa-comment-dots text-xs mr-1"></i> Message
                         </button>
 
@@ -192,65 +260,368 @@
             @endforelse
         </div>
 
-        
-
         <!-- Student Profile Modal -->
         <template x-teleport="body">
-
-        <div x-show="showStudentDetailModal" 
-             x-transition.opacity 
-             @keydown.window.escape="showStudentDetailModal = false"
-             class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 select-none" 
-             style="display: none;">
-            
-            <div @click.away="showStudentDetailModal = false" 
-                 class="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl border-4 border-slate-100 space-y-4 relative text-slate-800 transform transition-all">
+            <div x-show="showStudentDetailModal" 
+                 x-transition.opacity 
+                 @keydown.window.escape="showStudentDetailModal = false"
+                 class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 select-none" 
+                 style="display: none;">
                 
-                <button @click="showStudentDetailModal = false" class="absolute top-4 right-5 text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">
-                    ✕
-                </button>
-
-                <div class="text-center pt-2">
-                    <div class="w-16 h-16 rounded-full bg-gradient-to-tr from-sky-400 to-indigo-600 text-white font-extrabold text-2xl flex items-center justify-center mx-auto shadow-md">
-                        <span x-text="activeModalStudent ? activeModalStudent.name.charAt(0) : 'S'"></span>
-                    </div>
-                    <h3 class="text-lg font-bold text-slate-900 mt-2" x-text="activeModalStudent ? activeModalStudent.name : ''"></h3>
-                    <p class="text-xs font-mono text-slate-500" x-text="activeModalStudent ? 'LRN: ' + activeModalStudent.lrn : ''"></p>
-                </div>
-
-                <div class="space-y-2 text-xs bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                    <div class="flex justify-between py-1 border-b border-slate-200/60">
-                        <span class="text-slate-500">Section:</span>
-                        <span class="font-bold text-slate-900" x-text="activeModalStudent ? activeModalStudent.class : ''"></span>
-                    </div>
-                    <div class="flex justify-between py-1 border-b border-slate-200/60">
-                        <span class="text-slate-500">Gender:</span>
-                        <span class="font-semibold text-slate-800" x-text="activeModalStudent ? activeModalStudent.gender : ''"></span>
-                    </div>
-                    <div class="flex justify-between py-1 border-b border-slate-200/60">
-                        <span class="text-slate-500">Date of Birth:</span>
-                        <span class="font-semibold text-slate-800" x-text="activeModalStudent ? activeModalStudent.dob : ''"></span>
-                    </div>
-                    <div class="flex justify-between py-1">
-                        <span class="text-slate-500">Average Attendance:</span>
-                        <span class="font-semibold text-slate-500">No attendance data</span>
-                    </div>
-                </div>
-
-                <div class="flex items-center justify-end space-x-2 pt-2 border-t border-slate-100">
-                    <button @click="showStudentDetailModal = false" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 transition cursor-pointer">
-                        Close
+                <div @click.away="showStudentDetailModal = false" 
+                     class="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl border-4 border-slate-100 space-y-4 relative text-slate-800 transform transition-all">
+                    
+                    <button @click="showStudentDetailModal = false" class="absolute top-4 right-5 text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">
+                        ✕
                     </button>
-                    <button @click="showStudentDetailModal = false; showMessageModal = true" class="px-4 py-2 rounded-xl bg-[#00adef] text-white text-xs font-bold hover:bg-[#009fdc] transition cursor-pointer">
-                        Send Message
-                    </button>
+
+                    <div class="text-center pt-2">
+                        <div class="w-16 h-16 rounded-full bg-gradient-to-tr from-sky-400 to-indigo-600 text-white font-extrabold text-2xl flex items-center justify-center mx-auto shadow-md">
+                            <span x-text="activeModalStudent ? activeModalStudent.name.charAt(0) : 'S'"></span>
+                        </div>
+                        <h3 class="text-lg font-bold text-slate-900 mt-2" x-text="activeModalStudent ? activeModalStudent.name : ''"></h3>
+                        <p class="text-xs font-mono text-slate-500" x-text="activeModalStudent ? 'LRN: ' + activeModalStudent.lrn : ''"></p>
+                    </div>
+
+                    <div class="space-y-2 text-xs bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                        <div class="flex justify-between py-1 border-b border-slate-200/60">
+                            <span class="text-slate-500">Section:</span>
+                            <span class="font-bold text-slate-900" x-text="activeModalStudent ? activeModalStudent.class : ''"></span>
+                        </div>
+                        <div class="flex justify-between py-1 border-b border-slate-200/60">
+                            <span class="text-slate-500">Gender:</span>
+                            <span class="font-semibold text-slate-800" x-text="activeModalStudent ? activeModalStudent.gender : ''"></span>
+                        </div>
+                        <div class="flex justify-between py-1 border-b border-slate-200/60">
+                            <span class="text-slate-500">Date of Birth:</span>
+                            <span class="font-semibold text-slate-800" x-text="activeModalStudent ? activeModalStudent.dob : ''"></span>
+                        </div>
+                        <div class="flex justify-between py-1">
+                            <span class="text-slate-500">Average Attendance:</span>
+                            <span class="font-semibold text-slate-500">No attendance data</span>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-end space-x-2 pt-2 border-t border-slate-100">
+                        <button @click="showStudentDetailModal = false" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 transition cursor-pointer">
+                            Close
+                        </button>
+                        <button @click="showStudentDetailModal = false; showMessageModal = true" class="px-4 py-2 rounded-xl bg-[#00adef] text-white text-xs font-bold hover:bg-[#009fdc] transition cursor-pointer">
+                            Send Message
+                        </button>
+                    </div>
                 </div>
             </div>
-        </div>
+        </template>
+
+        <!-- Edit Student Modal -->
+        <template x-teleport="body">
+            <div
+                x-show="showEditStudentModal"
+                x-transition.opacity
+                @keydown.window.escape="showEditStudentModal = false"
+                class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-[60]"
+                style="display: none;"
+            >
+                <div
+                    @click.away="showEditStudentModal = false"
+                    class="bg-white rounded-3xl p-6 sm:p-7 max-w-lg w-full shadow-2xl max-h-[90vh] overflow-y-auto"
+                >
+                    <div class="flex items-center justify-between mb-5">
+                        <div>
+                            <h2 class="text-lg font-extrabold text-slate-900">Edit Student</h2>
+                            <p class="text-xs text-slate-500">Update the student's personal information.</p>
+                        </div>
+
+                        <button
+                            type="button"
+                            @click="showEditStudentModal = false"
+                            class="text-slate-400 hover:text-slate-700 text-xl cursor-pointer"
+                        >
+                            &times;
+                        </button>
+                    </div>
+
+                    <form
+                        method="POST"
+                        :action="'{{ route('teacher.students.update', ['studentId' => '__STUDENT_ID__']) }}'.replace('__STUDENT_ID__', editStudent.id)"
+                        class="space-y-4"
+                    >
+                        @csrf
+                        @method('PUT')
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">First Name</label>
+                            <input
+                                type="text"
+                                name="first_name"
+                                x-model="editStudent.first_name"
+                                required
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            >
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Middle Name</label>
+                            <input
+                                type="text"
+                                name="middle_name"
+                                x-model="editStudent.middle_name"
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            >
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Last Name</label>
+                            <input
+                                type="text"
+                                name="last_name"
+                                x-model="editStudent.last_name"
+                                required
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            >
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">LRN (12 digits)</label>
+                            <input
+                                type="text"
+                                name="lrn"
+                                x-model="editStudent.lrn"
+                                inputmode="numeric"
+                                maxlength="12"
+                                minlength="12"
+                                pattern="[0-9]{12}"
+                                required
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            >
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Date of Birth</label>
+                            <input
+                                type="date"
+                                name="date_of_birth"
+                                x-model="editStudent.date_of_birth"
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            >
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Gender</label>
+                            <select
+                                name="gender"
+                                x-model="editStudent.gender"
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            >
+                                <option value="">Select gender</option>
+                                <option value="Male">Male</option>
+                                <option value="Female">Female</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Address</label>
+                            <textarea
+                                name="address"
+                                x-model="editStudent.address"
+                                rows="3"
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            ></textarea>
+                        </div>
+
+                        <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                            <button
+                                type="button"
+                                @click="showEditStudentModal = false"
+                                class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                            >
+                                Cancel
+                            </button>
+
+                            <button
+                                type="submit"
+                                class="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer"
+                            >
+                                Save Changes
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </template>
+
+        <!-- Add Student Modal -->
+        <template x-teleport="body">
+            <div
+                x-show="showAddStudentModal"
+                x-transition.opacity
+                @keydown.window.escape="showAddStudentModal = false"
+                class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-[60]"
+                style="display: none;"
+            >
+                <div
+                    @click.away="showAddStudentModal = false"
+                    class="bg-white rounded-3xl p-6 sm:p-7 max-w-lg w-full shadow-2xl max-h-[90vh] overflow-y-auto"
+                >
+                    <div class="flex items-center justify-between mb-5">
+                        <div>
+                            <h2 class="text-lg font-extrabold text-slate-900">Add New Student</h2>
+                            <p class="text-xs text-slate-500">Enroll a student and create their portal login credentials.</p>
+                        </div>
+
+                        <button
+                            type="button"
+                            @click="showAddStudentModal = false"
+                            class="text-slate-400 hover:text-slate-700 text-xl cursor-pointer"
+                        >
+                            &times;
+                        </button>
+                    </div>
+
+                    <form method="POST" action="{{ route('teacher.students.store') }}" class="space-y-4">
+                        @csrf
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Assign to Class Section <span class="text-red-500">*</span></label>
+                            <select
+                                name="class_id"
+                                required
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm bg-white"
+                            >
+                                <option value="">Select a class section</option>
+                                @foreach($classes as $classOption)
+                                    <option value="{{ $classOption->id }}" {{ old('class_id') == $classOption->id ? 'selected' : '' }}>
+                                        {{ $classOption->class_name }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">First Name <span class="text-red-500">*</span></label>
+                                <input
+                                    type="text"
+                                    name="first_name"
+                                    value="{{ old('first_name') }}"
+                                    required
+                                    class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                                >
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">Middle Name</label>
+                                <input
+                                    type="text"
+                                    name="middle_name"
+                                    value="{{ old('middle_name') }}"
+                                    class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                                >
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Last Name <span class="text-red-500">*</span></label>
+                            <input
+                                type="text"
+                                name="last_name"
+                                value="{{ old('last_name') }}"
+                                required
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            >
+                        </div>
+
+                        <!-- Student Login Credentials Section -->
+                        <div class="p-4 rounded-2xl bg-sky-50/70 border border-sky-100 space-y-3">
+                            <p class="text-xs font-extrabold text-sky-900 uppercase tracking-wide">
+                                Student Login Credentials
+                            </p>
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">LRN / Login ID (12 digits) <span class="text-red-500">*</span></label>
+                                <input
+                                    type="text"
+                                    name="lrn"
+                                    value="{{ old('lrn') }}"
+                                    inputmode="numeric"
+                                    maxlength="12"
+                                    minlength="12"
+                                    pattern="[0-9]{12}"
+                                    placeholder="e.g. 123456789012"
+                                    required
+                                    class="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-mono"
+                                >
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">Initial Password (min. 8 characters) <span class="text-red-500">*</span></label>
+                                <input
+                                    type="password"
+                                    name="password"
+                                    minlength="8"
+                                    placeholder="Enter temporary password"
+                                    required
+                                    class="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm"
+                                >
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">Date of Birth</label>
+                                <input
+                                    type="date"
+                                    name="date_of_birth"
+                                    value="{{ old('date_of_birth') }}"
+                                    class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                                >
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">Gender</label>
+                                <select
+                                    name="gender"
+                                    class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm bg-white"
+                                >
+                                    <option value="">Select gender</option>
+                                    <option value="Male" {{ old('gender') === 'Male' ? 'selected' : '' }}>Male</option>
+                                    <option value="Female" {{ old('gender') === 'Female' ? 'selected' : '' }}>Female</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Address</label>
+                            <textarea
+                                name="address"
+                                rows="2"
+                                class="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
+                            >{{ old('address') }}</textarea>
+                        </div>
+
+                        <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                            <button
+                                type="button"
+                                @click="showAddStudentModal = false"
+                                class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                            >
+                                Cancel
+                            </button>
+
+                            <button
+                                type="submit"
+                                class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                            >
+                                Save & Enroll Student
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
         </template>
 
     </div>
 </div>
 
 </x-teacher-layout>
-

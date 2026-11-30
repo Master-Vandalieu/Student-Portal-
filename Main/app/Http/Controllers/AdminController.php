@@ -1,0 +1,444 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Teacher;
+use App\Models\SchoolClass;
+use App\Models\Student;
+use App\Models\User;
+use App\Models\Schedule;
+use App\Models\Grade;
+use App\Models\Attendance;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+
+class AdminController extends Controller
+{
+    /**
+     * Admin Master Dashboard
+     */
+    public function dashboard(): View
+    {
+        $totalTeachers = Teacher::count();
+        $totalClasses = SchoolClass::count();
+        $totalStudents = Student::count();
+        $totalSchedules = Schedule::count();
+
+        $todayManila = Carbon::now('Asia/Manila')->toDateString();
+        $todayAttendance = Attendance::whereDate('attendance_date', $todayManila)->get();
+        $presentToday = $todayAttendance->whereIn('status', ['present', 'late'])->count();
+        $attendanceRate = $todayAttendance->count() > 0
+            ? round(($presentToday / $todayAttendance->count()) * 100, 1)
+            : 100;
+
+        $schoolAverage = Grade::whereIn('quarter', ['1st', '2nd', '3rd'])->avg('quarterly_grade');
+
+        $classes = SchoolClass::with('teacher')
+            ->withCount('students')
+            ->orderBy('grade_level')
+            ->orderBy('section')
+            ->get();
+
+        $recentTeachers = Teacher::withCount('classes')->latest()->take(5)->get();
+        $recentStudents = Student::with('schoolClass')->latest()->take(6)->get();
+
+        return view('admin.dashboard', compact(
+            'totalTeachers',
+            'totalClasses',
+            'totalStudents',
+            'totalSchedules',
+            'attendanceRate',
+            'schoolAverage',
+            'classes',
+            'recentTeachers',
+            'recentStudents'
+        ));
+    }
+
+    /**
+     * Teacher Management Directory
+     */
+    public function teachers(Request $request): View
+    {
+        $search = trim((string) $request->query('search', ''));
+
+        $teachers = Teacher::with('classes')
+            ->withCount('classes')
+            ->when($search, function ($q) use ($search) {
+                $q->where(function ($sub) use ($search) {
+                    $sub->where('first_name', 'like', "%{$search}%")
+                        ->orWhere('last_name', 'like', "%{$search}%")
+                        ->orWhere('employee_id', 'like', "%{$search}%");
+                });
+            })
+            ->orderBy('last_name')
+            ->orderBy('first_name')
+            ->get();
+
+        return view('admin.teachers.index', compact('teachers', 'search'));
+    }
+
+    public function storeTeacher(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'employee_id' => ['required', 'string', 'max:50', 'unique:teachers,employee_id'],
+            'first_name' => ['required', 'string', 'max:100'],
+            'middle_name' => ['nullable', 'string', 'max:100'],
+            'last_name' => ['required', 'string', 'max:100'],
+            'contact_number' => ['nullable', 'string', 'max:30'],
+            'address' => ['nullable', 'string', 'max:255'],
+            'password' => ['required', 'string', 'min:6'],
+        ]);
+
+        Teacher::create([
+            'employee_id' => $validated['employee_id'],
+            'first_name' => $validated['first_name'],
+            'middle_name' => $validated['middle_name'] ?? null,
+            'last_name' => $validated['last_name'],
+            'contact_number' => $validated['contact_number'] ?? null,
+            'address' => $validated['address'] ?? null,
+            'password' => Hash::make($validated['password']),
+        ]);
+
+        return back()->with('success', "Teacher {$validated['first_name']} {$validated['last_name']} (ID: {$validated['employee_id']}) registered successfully!");
+    }
+
+    public function updateTeacher(Request $request, int $teacherId): RedirectResponse
+    {
+        $teacher = Teacher::findOrFail($teacherId);
+
+        $validated = $request->validate([
+            'employee_id' => ['required', 'string', 'max:50', Rule::unique('teachers', 'employee_id')->ignore($teacher->id)],
+            'first_name' => ['required', 'string', 'max:100'],
+            'middle_name' => ['nullable', 'string', 'max:100'],
+            'last_name' => ['required', 'string', 'max:100'],
+            'contact_number' => ['nullable', 'string', 'max:30'],
+            'address' => ['nullable', 'string', 'max:255'],
+            'password' => ['nullable', 'string', 'min:6'],
+        ]);
+
+        $data = [
+            'employee_id' => $validated['employee_id'],
+            'first_name' => $validated['first_name'],
+            'middle_name' => $validated['middle_name'] ?? null,
+            'last_name' => $validated['last_name'],
+            'contact_number' => $validated['contact_number'] ?? null,
+            'address' => $validated['address'] ?? null,
+        ];
+
+        if (! empty($validated['password'])) {
+            $data['password'] = Hash::make($validated['password']);
+        }
+
+        $teacher->update($data);
+
+        return back()->with('success', "Teacher {$teacher->first_name} {$teacher->last_name} updated successfully!");
+    }
+
+    public function destroyTeacher(int $teacherId): RedirectResponse
+    {
+        $teacher = Teacher::findOrFail($teacherId);
+        $name = "{$teacher->first_name} {$teacher->last_name}";
+        $teacher->delete();
+
+        return back()->with('success', "Teacher {$name} removed from the system.");
+    }
+
+    /**
+     * Class Sections & Teacher Assignment
+     */
+    public function classes(): View
+    {
+        $classes = SchoolClass::with('teacher')
+            ->withCount('students')
+            ->orderBy('grade_level')
+            ->orderBy('section')
+            ->get();
+
+        $teachers = Teacher::orderBy('last_name')->orderBy('first_name')->get();
+
+        return view('admin.classes.index', compact('classes', 'teachers'));
+    }
+
+    public function storeClass(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'teacher_id' => ['required', 'exists:teachers,id'],
+            'grade_level' => ['required', 'string', 'max:50'],
+            'section' => ['required', 'string', 'max:50'],
+            'school_year' => ['required', 'string', 'max:30'],
+            'room' => ['nullable', 'string', 'max:50'],
+        ]);
+
+        $className = trim($validated['grade_level']) . ' - ' . trim($validated['section']);
+
+        SchoolClass::create([
+            'teacher_id' => $validated['teacher_id'],
+            'class_name' => $className,
+            'grade_level' => $validated['grade_level'],
+            'section' => $validated['section'],
+            'school_year' => $validated['school_year'],
+            'room' => $validated['room'] ?? null,
+        ]);
+
+        return back()->with('success', "Section {$className} created and assigned to teacher!");
+    }
+
+    public function updateClass(Request $request, int $classId): RedirectResponse
+    {
+        $schoolClass = SchoolClass::findOrFail($classId);
+
+        $validated = $request->validate([
+            'teacher_id' => ['required', 'exists:teachers,id'],
+            'grade_level' => ['required', 'string', 'max:50'],
+            'section' => ['required', 'string', 'max:50'],
+            'school_year' => ['required', 'string', 'max:30'],
+            'room' => ['nullable', 'string', 'max:50'],
+        ]);
+
+        $className = trim($validated['grade_level']) . ' - ' . trim($validated['section']);
+
+        $schoolClass->update([
+            'teacher_id' => $validated['teacher_id'],
+            'class_name' => $className,
+            'grade_level' => $validated['grade_level'],
+            'section' => $validated['section'],
+            'school_year' => $validated['school_year'],
+            'room' => $validated['room'] ?? null,
+        ]);
+
+        return back()->with('success', "Section {$className} updated successfully!");
+    }
+
+    public function destroyClass(int $classId): RedirectResponse
+    {
+        $schoolClass = SchoolClass::findOrFail($classId);
+        $name = $schoolClass->class_name;
+        $schoolClass->delete();
+
+        return back()->with('success', "Section {$name} deleted.");
+    }
+
+    /**
+     * Student Master Enrollment & Section Placement
+     */
+    public function students(Request $request): View
+    {
+        $search = trim((string) $request->query('search', ''));
+        $classFilter = $request->query('class_id', '');
+
+        $classes = SchoolClass::with('teacher')->orderBy('grade_level')->orderBy('section')->get();
+
+        $students = Student::with('schoolClass.teacher')
+            ->when($classFilter, fn ($q) => $q->where('class_id', $classFilter))
+            ->when($search, function ($q) use ($search) {
+                $q->where(function ($sub) use ($search) {
+                    $sub->where('first_name', 'like', "%{$search}%")
+                        ->orWhere('middle_name', 'like', "%{$search}%")
+                        ->orWhere('last_name', 'like', "%{$search}%")
+                        ->orWhere('lrn', 'like', "%{$search}%");
+                });
+            })
+            ->orderBy('last_name')
+            ->orderBy('first_name')
+            ->get();
+
+        return view('admin.students.index', compact('students', 'classes', 'search', 'classFilter'));
+    }
+
+    public function storeStudent(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'lrn' => ['required', 'digits:12', 'unique:students,lrn'],
+            'first_name' => ['required', 'string', 'max:100'],
+            'middle_name' => ['nullable', 'string', 'max:100'],
+            'last_name' => ['required', 'string', 'max:100'],
+            'gender' => ['nullable', 'string', 'max:20'],
+            'class_id' => ['required', 'exists:classes,id'],
+            'password' => ['nullable', 'string', 'min:6'],
+        ]);
+
+        $student = Student::create([
+            'lrn' => $validated['lrn'],
+            'first_name' => $validated['first_name'],
+            'middle_name' => $validated['middle_name'] ?? null,
+            'last_name' => $validated['last_name'],
+            'gender' => $validated['gender'] ?? 'Male',
+            'class_id' => $validated['class_id'],
+        ]);
+
+        // Ensure a corresponding Student Portal login account exists
+        $fullName = trim($validated['first_name'] . ' ' . ($validated['middle_name'] ? $validated['middle_name'] . ' ' : '') . $validated['last_name']);
+        $initialPassword = $validated['password'] ?: $validated['lrn'];
+
+        User::updateOrCreate(
+            ['lrn' => $validated['lrn']],
+            [
+                'name' => $fullName,
+                'email' => $validated['lrn'] . '@student.ginatilan.edu.ph',
+                'role' => 'student',
+                'password' => Hash::make($initialPassword),
+            ]
+        );
+
+        return back()->with('success', "Student {$fullName} (LRN: {$student->lrn}) enrolled! Initial password: {$initialPassword}");
+    }
+
+    public function updateStudent(Request $request, int $studentId): RedirectResponse
+    {
+        $student = Student::findOrFail($studentId);
+
+        $validated = $request->validate([
+            'lrn' => ['required', 'digits:12', Rule::unique('students', 'lrn')->ignore($student->id)],
+            'first_name' => ['required', 'string', 'max:100'],
+            'middle_name' => ['nullable', 'string', 'max:100'],
+            'last_name' => ['required', 'string', 'max:100'],
+            'gender' => ['nullable', 'string', 'max:20'],
+            'class_id' => ['required', 'exists:classes,id'],
+            'password' => ['nullable', 'string', 'min:6'],
+        ]);
+
+        $oldLrn = $student->lrn;
+
+        $student->update([
+            'lrn' => $validated['lrn'],
+            'first_name' => $validated['first_name'],
+            'middle_name' => $validated['middle_name'] ?? null,
+            'last_name' => $validated['last_name'],
+            'gender' => $validated['gender'] ?? $student->gender,
+            'class_id' => $validated['class_id'],
+        ]);
+
+        $fullName = trim($validated['first_name'] . ' ' . ($validated['middle_name'] ? $validated['middle_name'] . ' ' : '') . $validated['last_name']);
+        $user = User::where('lrn', $oldLrn)->first();
+        if ($user) {
+            $userData = [
+                'lrn' => $validated['lrn'],
+                'name' => $fullName,
+            ];
+            if (! empty($validated['password'])) {
+                $userData['password'] = Hash::make($validated['password']);
+            }
+            $user->update($userData);
+        }
+
+        return back()->with('success', "Student {$fullName} updated and assigned to section!");
+    }
+
+    public function destroyStudent(int $studentId): RedirectResponse
+    {
+        $student = Student::findOrFail($studentId);
+        $name = "{$student->first_name} {$student->last_name}";
+        User::where('lrn', $student->lrn)->where('role', 'student')->delete();
+        $student->delete();
+
+        return back()->with('success', "Student {$name} removed.");
+    }
+
+    /**
+     * Class Schedules Manager (Manual Entry -> Syncs to Student & Teacher Portals)
+     */
+    public function schedules(Request $request): View
+    {
+        $classes = SchoolClass::with('teacher')->orderBy('grade_level')->orderBy('section')->get();
+        $teachers = Teacher::orderBy('last_name')->orderBy('first_name')->get();
+
+        $selectedClassId = $request->query('class_id', $classes->first()->id ?? null);
+        $selectedClass = $classes->firstWhere('id', $selectedClassId) ?? $classes->first();
+        $selectedClassId = $selectedClass?->id;
+
+        $schedules = $selectedClassId
+            ? Schedule::with('teacher')
+                ->where('class_id', $selectedClassId)
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->get()
+            : collect();
+
+        return view('admin.schedules.index', compact(
+            'classes',
+            'teachers',
+            'selectedClass',
+            'selectedClassId',
+            'schedules'
+        ));
+    }
+
+    public function storeSchedule(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'class_id' => ['required', 'exists:classes,id'],
+            'teacher_id' => ['nullable', 'exists:teachers,id'],
+            'day_of_week' => ['required', 'string', 'max:50'],
+            'time_slot' => ['required', 'string', 'max:80'],
+            'subject' => ['required', 'string', 'max:120'],
+            'room' => ['nullable', 'string', 'max:50'],
+            'is_break' => ['nullable', 'boolean'],
+            'sort_order' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $schoolClass = SchoolClass::findOrFail($validated['class_id']);
+        $isBreak = (bool) ($validated['is_break'] ?? false);
+
+        Schedule::create([
+            'class_id' => $schoolClass->id,
+            'teacher_id' => $isBreak ? null : ($validated['teacher_id'] ?? $schoolClass->teacher_id),
+            'day_of_week' => trim($validated['day_of_week']),
+            'time_slot' => trim($validated['time_slot']),
+            'subject' => trim($validated['subject']),
+            'room' => filled($validated['room'] ?? null) ? trim($validated['room']) : $schoolClass->room,
+            'is_break' => $isBreak,
+            'sort_order' => $validated['sort_order'] ?? (Schedule::where('class_id', $schoolClass->id)->count() + 1),
+        ]);
+
+        return redirect()->route('admin.schedules.index', ['class_id' => $schoolClass->id])
+            ->with('success', 'Schedule slot assigned and synced to the teacher & students!');
+    }
+
+    public function destroySchedule(int $scheduleId): RedirectResponse
+    {
+        $schedule = Schedule::findOrFail($scheduleId);
+        $classId = $schedule->class_id;
+        $schedule->delete();
+
+        return redirect()->route('admin.schedules.index', ['class_id' => $classId])
+            ->with('success', 'Schedule slot removed.');
+    }
+
+    /**
+     * School-Wide Academic & Attendance Reports Monitor
+     */
+    public function reports(Request $request): View
+    {
+        $classes = SchoolClass::with('teacher')->withCount('students')->orderBy('grade_level')->orderBy('section')->get();
+        $selectedClassId = $request->query('class_id', $classes->first()->id ?? null);
+        $selectedQuarter = in_array($request->query('quarter'), ['1st', '2nd', '3rd']) ? $request->query('quarter') : '1st';
+
+        $selectedClass = $classes->firstWhere('id', $selectedClassId) ?? $classes->first();
+        $selectedClassId = $selectedClass?->id;
+
+        $students = $selectedClass
+            ? $selectedClass->students()->orderBy('last_name')->orderBy('first_name')->get()
+            : collect();
+
+        $gradesByStudent = $selectedClassId
+            ? Grade::where('class_id', $selectedClassId)
+                ->where('quarter', $selectedQuarter)
+                ->get()
+                ->groupBy('student_id')
+            : collect();
+
+        return view('admin.reports.index', compact(
+            'classes',
+            'selectedClass',
+            'selectedClassId',
+            'selectedQuarter',
+            'students',
+            'gradesByStudent'
+        ));
+    }
+}

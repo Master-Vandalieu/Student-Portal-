@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use Illuminate\Support\Facades\RateLimiter;
 
 test('login screen can be rendered', function () {
     $response = $this->get('/login');
@@ -38,4 +39,30 @@ test('users can logout', function () {
 
     $this->assertGuest();
     $response->assertRedirect('/');
+});
+test('login is blocked after five failed attempts', function () {
+    $email = 'ratelimit@example.com';
+    $throttleKey = strtolower($email) . '|' . '127.0.0.1';
+
+    RateLimiter::clear($throttleKey);
+
+    // Five incorrect login attempts
+    for ($i = 0; $i < 5; $i++) {
+        $this->post('/login', [
+            'email' => $email,
+            'password' => 'wrong-password',
+        ]);
+    }
+
+    // Sixth attempt should be blocked by the rate limiter
+    $response = $this->post('/login', [
+        'email' => $email,
+        'password' => 'wrong-password',
+    ]);
+
+    $response->assertRedirect();
+    $response->assertSessionHasErrors('email');
+    expect(RateLimiter::availableIn($throttleKey))->toBeGreaterThan(0);
+
+    RateLimiter::clear($throttleKey);
 });

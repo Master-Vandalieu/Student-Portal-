@@ -1,6 +1,38 @@
 @php
     $teacherDisplayName = $adviserName ?? 'Maria Santos';
     $gradeDisplay = ($gradeLevel ?? 'Grade 1') . ' - ' . ($sectionName ?? 'Section A');
+
+    $modalUser = Auth::user();
+    $modalStudent = $modalUser?->lrn
+        ? \App\Models\Student::with('schoolClass.teacher')->where('lrn', $modalUser->lrn)->first()
+        : null;
+    $modalTeacher = $modalStudent?->schoolClass?->teacher;
+
+    // Fetch live two-way messages between this student and their assigned teacher
+    $initialChatMessages = ($modalStudent && $modalTeacher)
+        ? \App\Models\TeacherMessage::query()
+            ->where('student_id', $modalStudent->id)
+            ->where('teacher_id', $modalTeacher->id)
+            ->orderBy('created_at')
+            ->get()
+            ->map(fn ($m) => [
+                'id' => $m->id,
+                'sender' => $m->sender,
+                'message' => $m->message,
+                'time' => $m->created_at->timezone('Asia/Manila')->format('M d, g:i A'),
+            ])
+            ->values()
+            ->all()
+        : [];
+
+    // Fetch Admin-configured class schedule for this student's section
+    $modalSchedules = ($modalStudent && $modalStudent->class_id)
+        ? \App\Models\Schedule::with('teacher')
+            ->where('class_id', $modalStudent->class_id)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get()
+        : collect();
 @endphp
 
 <!-- Toast Notification: Message Sent -->
@@ -21,73 +53,179 @@
 </div>
 
 <!-- ========================================== -->
-<!-- 1. ASK TEACHER CHAT MODAL                  -->
+<!-- 1. ASK TEACHER TWO-WAY CHAT MODAL          -->
 <!-- ========================================== -->
 <div x-show="showTeacherModal" 
      x-transition.opacity 
      @keydown.window.escape="showTeacherModal = false"
-     class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50 select-none" 
+     x-data="{
+         chatMessages: @js($initialChatMessages),
+         draftMessage: '',
+         isSending: false,
+         pollTimer: null,
+         scrollToBottom() {
+             this.$nextTick(() => {
+                 const box = this.$refs.chatScrollBox;
+                 if (box) box.scrollTop = box.scrollHeight;
+             });
+         },
+         async refreshThread() {
+             try {
+                 const res = await fetch('{{ route('student.messages.thread') }}', {
+                     headers: { 'Accept': 'application/json' }
+                 });
+                 if (res.ok) {
+                     const data = await res.json();
+                     const prevLen = this.chatMessages.length;
+                     this.chatMessages = data.messages || [];
+                     if (this.chatMessages.length !== prevLen) {
+                         this.scrollToBottom();
+                     }
+                 }
+             } catch (e) {}
+         },
+         async sendChat() {
+             if (this.draftMessage.trim() === '' || this.isSending) return;
+             this.isSending = true;
+
+             try {
+                 const token = document.head.querySelector('meta[name=csrf-token]')?.content || '{{ csrf_token() }}';
+                 const res = await fetch('{{ route('student.messages.send') }}', {
+                     method: 'POST',
+                     headers: {
+                         'Content-Type': 'application/json',
+                         'Accept': 'application/json',
+                         'X-CSRF-TOKEN': token
+                     },
+                     body: JSON.stringify({
+                         message: this.draftMessage
+                     })
+                 });
+
+                 if (res.ok) {
+                     const data = await res.json();
+                     if (data.message) {
+                         this.chatMessages.push(data.message);
+                     }
+                     this.draftMessage = '';
+                     this.scrollToBottom();
+                     showToast = true;
+                     setTimeout(() => { showToast = false; }, 3000);
+                 } else {
+                     alert('Could not send message (' + res.status + ').');
+                 }
+             } finally {
+                 this.isSending = false;
+             }
+         }
+     }"
+     x-init="$watch('showTeacherModal', value => {
+         if (value) {
+             refreshThread();
+             scrollToBottom();
+             pollTimer = setInterval(() => refreshThread(), 5000);
+         } else if (pollTimer) {
+             clearInterval(pollTimer);
+             pollTimer = null;
+         }
+     })"
+     class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50" 
      style="display: none;">
     
     <div @click.away="showTeacherModal = false" 
-         class="bg-white rounded-[2.5rem] p-6 sm:p-7 max-w-md w-full shadow-2xl border-4 border-kidBlue/30 space-y-4 relative transform transition-all">
+         class="bg-white rounded-[2.5rem] p-5 sm:p-6 max-w-lg w-full shadow-2xl border-4 border-kidBlue/30 flex flex-col max-h-[88vh] relative">
         
-        <!-- Close Button -->
-        <button @click="showTeacherModal = false" class="absolute top-4 right-5 text-gray-400 hover:text-gray-600 text-xl font-bold cursor-pointer">
-            ✕
-        </button>
-
-        <!-- Teacher Avatar & Greeting Header -->
-        <div class="flex items-start space-x-3 pt-2">
-            <img src="https://ui-avatars.com/api/?name={{ urlencode($teacherDisplayName) }}&background=38BDF8&color=fff&bold=true" 
-                 alt="{{ $teacherDisplayName }}"
-                 class="w-14 h-14 rounded-full border-2 border-kidBlue object-cover shadow-sm flex-shrink-0">
-            
-            <!-- Chat Bubble Popup -->
-            <div class="bg-sky-100 border-2 border-sky-200 p-3.5 rounded-2xl rounded-tl-none text-darkText relative shadow-xs">
-                <p class="font-bold text-xs text-kidBlue mb-0.5">{{ $teacherDisplayName }} says:</p>
-                <p class="text-sm font-semibold leading-snug">Hi! 👋 How can I help you today?</p>
+        <!-- Header -->
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div class="flex items-center space-x-3">
+                <img src="https://ui-avatars.com/api/?name={{ urlencode($teacherDisplayName) }}&background=38BDF8&color=fff&bold=true" 
+                     alt="{{ $teacherDisplayName }}"
+                     class="w-12 h-12 rounded-full border-2 border-kidBlue object-cover shadow-sm shrink-0">
+                <div>
+                    <h3 class="font-bold text-base text-darkText">{{ $teacherDisplayName }}</h3>
+                    <p class="text-[11px] font-semibold text-sky-600 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>
+                        <span>Homeroom Teacher &bull; {{ $gradeDisplay }}</span>
+                    </p>
+                </div>
             </div>
+
+            <button type="button" @click="showTeacherModal = false" class="text-gray-400 hover:text-gray-600 text-xl font-bold cursor-pointer px-2">
+                ✕
+            </button>
         </div>
 
-        <!-- Message Area -->
-        <div class="space-y-2 pt-1">
-            <label for="teacher-msg" class="block text-xs font-bold text-gray-600">Type your message to {{ $teacherDisplayName }}:</label>
-            <textarea id="teacher-msg" 
-                      x-model="teacherMessage" 
-                      rows="3" 
-                      placeholder="e.g. Teacher, I have a question about our Math homework!" 
-                      class="w-full p-3.5 rounded-2xl border-2 border-sky-100 bg-slate-50 text-sm text-darkText placeholder-gray-400 focus:outline-none focus:border-kidBlue focus:bg-white transition resize-none font-medium shadow-inner"></textarea>
+        <!-- Conversation Thread Box -->
+        <div x-ref="chatScrollBox" class="flex-1 overflow-y-auto py-4 px-2 space-y-3 min-h-[220px] max-h-[340px] bg-slate-50/70 rounded-2xl my-3 border border-slate-100">
+            <!-- Default Teacher Welcome Bubble -->
+            <div class="flex items-start space-x-2.5">
+                <img src="https://ui-avatars.com/api/?name={{ urlencode($teacherDisplayName) }}&background=38BDF8&color=fff&bold=true"
+                     class="w-7 h-7 rounded-full shrink-0 mt-0.5">
+                <div class="bg-white border border-sky-200 px-3.5 py-2.5 rounded-2xl rounded-tl-none text-darkText shadow-2xs max-w-[80%]">
+                    <p class="font-bold text-[11px] text-kidBlue mb-0.5">{{ $teacherDisplayName }}</p>
+                    <p class="text-xs sm:text-sm font-medium leading-snug">Hi! 👋 How can I help you today?</p>
+                </div>
+            </div>
+
+            <!-- Live Messages from Database (Both Student & Teacher Replies) -->
+            <template x-for="msg in chatMessages" :key="msg.id">
+                <div>
+                    <!-- Teacher Reply (Left Bubble) -->
+                    <template x-if="msg.sender === 'teacher'">
+                        <div class="flex items-start space-x-2.5">
+                            <img src="https://ui-avatars.com/api/?name={{ urlencode($teacherDisplayName) }}&background=38BDF8&color=fff&bold=true"
+                                 class="w-7 h-7 rounded-full shrink-0 mt-0.5">
+                            <div class="bg-sky-100 border border-sky-200 px-3.5 py-2.5 rounded-2xl rounded-tl-none text-darkText shadow-2xs max-w-[80%]">
+                                <p class="font-bold text-[11px] text-sky-700 mb-0.5">{{ $teacherDisplayName }}</p>
+                                <p class="text-xs sm:text-sm font-medium leading-snug whitespace-pre-line" x-text="msg.message"></p>
+                                <p class="text-[10px] text-sky-600/80 mt-1" x-text="msg.time"></p>
+                            </div>
+                        </div>
+                    </template>
+
+                    <!-- Student Message (Right Bubble) -->
+                    <template x-if="msg.sender === 'student'">
+                        <div class="flex justify-end">
+                            <div class="bg-kidBlue text-white px-3.5 py-2.5 rounded-2xl rounded-tr-none shadow-2xs max-w-[80%]">
+                                <p class="text-xs sm:text-sm font-medium leading-snug whitespace-pre-line" x-text="msg.message"></p>
+                                <p class="text-[10px] text-white/80 mt-1 text-right" x-text="msg.time"></p>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </template>
         </div>
 
         <!-- Quick Template Chips -->
-        <div class="flex flex-wrap gap-1.5 pt-1">
-            <button @click="teacherMessage = 'Teacher, I need help with Math Worksheet #4!'" 
+        <div class="flex flex-wrap gap-1.5 pb-2">
+            <button type="button" @click="draftMessage = 'Teacher, I need help with our Math assignment!'" 
                     class="text-[11px] font-bold bg-amber-100 text-amber-800 hover:bg-amber-200 px-3 py-1 rounded-full transition cursor-pointer">
                 🔢 Math Help
             </button>
-            <button @click="teacherMessage = 'Teacher, I do not understand today\'s assignment.'" 
+            <button type="button" @click="draftMessage = 'Teacher, I do not understand today\'s assignment.'" 
                     class="text-[11px] font-bold bg-purple-100 text-purple-800 hover:bg-purple-200 px-3 py-1 rounded-full transition cursor-pointer">
                 ❓ Assignment Question
             </button>
-            <button @click="teacherMessage = 'Teacher, when is the deadline for our MAPEH animal drawing?'" 
-                    class="text-[11px] font-bold bg-orange-100 text-orange-800 hover:bg-orange-200 px-3 py-1 rounded-full transition cursor-pointer">
-                🎨 Art Project
+            <button type="button" @click="draftMessage = 'Teacher, thank you for your help!'" 
+                    class="text-[11px] font-bold bg-emerald-100 text-emerald-800 hover:bg-emerald-200 px-3 py-1 rounded-full transition cursor-pointer">
+                🙏 Thank You
             </button>
         </div>
 
-        <!-- Action Buttons -->
-        <div class="flex items-center justify-end space-x-2 pt-3 border-t border-gray-100">
-            <button @click="showTeacherModal = false" 
-                    class="px-4 py-2.5 rounded-xl font-bold text-xs text-gray-500 hover:bg-gray-100 transition cursor-pointer">
-                Cancel
-            </button>
-            <button @click="sendTeacherMessage()" 
-                    :disabled="teacherMessage.trim() === ''"
-                    :class="teacherMessage.trim() === '' ? 'opacity-50 cursor-not-allowed' : 'hover:bg-sky-500 cursor-pointer'"
-                    class="bg-kidBlue text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow-md transition flex items-center space-x-1.5">
+        <!-- Reply Input & Send Button -->
+        <div class="flex items-end gap-2 pt-2 border-t border-gray-100">
+            <textarea x-model="draftMessage" 
+                      @keydown.enter.prevent="if(!$event.shiftKey) sendChat()"
+                      rows="2" 
+                      placeholder="Type a reply to {{ $teacherDisplayName }}..." 
+                      class="flex-1 p-3 rounded-2xl border-2 border-sky-100 bg-slate-50 text-xs sm:text-sm text-darkText placeholder-gray-400 focus:outline-none focus:border-kidBlue focus:bg-white transition resize-none font-medium"></textarea>
+            <button type="button"
+                    @click="sendChat()" 
+                    :disabled="draftMessage.trim() === '' || isSending"
+                    :class="(draftMessage.trim() === '' || isSending) ? 'opacity-50 cursor-not-allowed' : 'hover:bg-sky-500 cursor-pointer'"
+                    class="bg-kidBlue text-white font-bold text-xs px-4 py-3.5 rounded-2xl shadow-md transition flex items-center space-x-1.5 shrink-0">
                 <i class="fa-solid fa-paper-plane"></i>
-                <span>Send Message</span>
+                <span x-text="isSending ? 'Sending...' : 'Send'"></span>
             </button>
         </div>
 
@@ -137,7 +275,7 @@
 </div>
 
 <!-- ========================================== -->
-<!-- 3. CLASS SCHEDULE MODAL                    -->
+<!-- 3. CLASS SCHEDULE MODAL (ADMIN-SYNCED)     -->
 <!-- ========================================== -->
 <div x-show="showScheduleModal" 
      x-transition.opacity 
@@ -164,47 +302,43 @@
         </div>
 
         <div class="space-y-2 max-h-80 overflow-y-auto pr-1 text-xs">
-            <div class="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-100">
-                <span class="font-bold text-slate-500">7:30 AM &ndash; 8:00 AM</span>
-                <span class="font-bold text-slate-800">Flag Ceremony & Homeroom</span>
-                <span class="text-[10px] bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full font-bold">{{ $teacherDisplayName }}</span>
-            </div>
-            <div class="flex items-center justify-between p-3 rounded-2xl bg-amber-50/70 border border-amber-100">
-                <span class="font-bold text-amber-700">8:00 AM &ndash; 9:00 AM</span>
-                <span class="font-bold text-slate-800">Mathematics</span>
-                <span class="text-[10px] bg-amber-200 text-amber-800 px-2 py-0.5 rounded-full font-bold">{{ $teacherDisplayName }}</span>
-            </div>
-            <div class="flex items-center justify-between p-3 rounded-2xl bg-emerald-50/70 border border-emerald-100">
-                <span class="font-bold text-emerald-700">9:00 AM &ndash; 10:00 AM</span>
-                <span class="font-bold text-slate-800">Mother Tongue</span>
-                <span class="text-[10px] bg-emerald-200 text-emerald-800 px-2 py-0.5 rounded-full font-bold">{{ $teacherDisplayName }}</span>
-            </div>
-            <div class="flex items-center justify-between p-2.5 rounded-2xl bg-pink-100/60 border border-pink-200 text-pink-700 font-bold text-center justify-center">
-                <span>🍎 10:00 AM &ndash; 10:20 AM: Morning Recess & Snack</span>
-            </div>
-            <div class="flex items-center justify-between p-3 rounded-2xl bg-sky-50/70 border border-sky-100">
-                <span class="font-bold text-sky-700">10:20 AM &ndash; 11:20 AM</span>
-                <span class="font-bold text-slate-800">Araling Panlipunan</span>
-                <span class="text-[10px] bg-sky-200 text-sky-800 px-2 py-0.5 rounded-full font-bold">{{ $teacherDisplayName }}</span>
-            </div>
-            <div class="flex items-center justify-between p-3 rounded-2xl bg-purple-50/70 border border-purple-100">
-                <span class="font-bold text-purple-700">11:20 AM &ndash; 12:00 PM</span>
-                <span class="font-bold text-slate-800">Filipino</span>
-                <span class="text-[10px] bg-purple-200 text-purple-800 px-2 py-0.5 rounded-full font-bold">{{ $teacherDisplayName }}</span>
-            </div>
-            <div class="flex items-center justify-between p-2.5 rounded-2xl bg-yellow-100/60 border border-yellow-200 text-amber-800 font-bold text-center justify-center">
-                <span>🍱 12:00 PM &ndash; 1:00 PM: Lunch Break</span>
-            </div>
-            <div class="flex items-center justify-between p-3 rounded-2xl bg-teal-50/70 border border-teal-100">
-                <span class="font-bold text-teal-700">1:00 PM &ndash; 2:00 PM</span>
-                <span class="font-bold text-slate-800">MAPEH / Art Class</span>
-                <span class="text-[10px] bg-teal-200 text-teal-800 px-2 py-0.5 rounded-full font-bold">{{ $teacherDisplayName }}</span>
-            </div>
-            <div class="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-100">
-                <span class="font-bold text-slate-500">3:00 PM</span>
-                <span class="font-bold text-slate-800">Dismissal & Study Time</span>
-                <span class="text-[10px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-bold">Bell Ring</span>
-            </div>
+            @php
+                $badgeThemes = [
+                    ['bg' => 'bg-amber-50/70 border-amber-100', 'time' => 'text-amber-700', 'pill' => 'bg-amber-200 text-amber-800'],
+                    ['bg' => 'bg-emerald-50/70 border-emerald-100', 'time' => 'text-emerald-700', 'pill' => 'bg-emerald-200 text-emerald-800'],
+                    ['bg' => 'bg-sky-50/70 border-sky-100', 'time' => 'text-sky-700', 'pill' => 'bg-sky-200 text-sky-800'],
+                    ['bg' => 'bg-purple-50/70 border-purple-100', 'time' => 'text-purple-700', 'pill' => 'bg-purple-200 text-purple-800'],
+                    ['bg' => 'bg-teal-50/70 border-teal-100', 'time' => 'text-teal-700', 'pill' => 'bg-teal-200 text-teal-800'],
+                ];
+            @endphp
+
+            @forelse($modalSchedules as $idx => $sched)
+                @if($sched->is_break)
+                    <div class="flex items-center justify-center p-2.5 rounded-2xl bg-pink-100/60 border border-pink-200 text-pink-700 font-bold text-center">
+                        <span>🍎 {{ $sched->time_slot }}: {{ $sched->subject }}</span>
+                    </div>
+                @else
+                    @php
+                        $theme = $badgeThemes[$idx % count($badgeThemes)];
+                        $slotTeacher = $sched->teacher
+                            ? trim($sched->teacher->first_name . ' ' . $sched->teacher->last_name)
+                            : $teacherDisplayName;
+                    @endphp
+                    <div class="flex items-center justify-between gap-2 p-3 rounded-2xl border {{ $theme['bg'] }}">
+                        <span class="font-bold {{ $theme['time'] }} shrink-0">{{ $sched->time_slot }}</span>
+                        <span class="font-bold text-slate-800 text-center">{{ $sched->subject }}</span>
+                        <span class="text-[10px] {{ $theme['pill'] }} px-2 py-0.5 rounded-full font-bold shrink-0">
+                            {{ $slotTeacher }}
+                        </span>
+                    </div>
+                @endif
+            @empty
+                <div class="p-6 text-center rounded-2xl bg-slate-50 border border-slate-100 space-y-1">
+                    <p class="text-2xl">🗓️</p>
+                    <p class="font-bold text-slate-700">No Class Schedule Posted Yet</p>
+                    <p class="text-[11px] text-slate-500">Your school administrator has not published the timetable for {{ $gradeDisplay }} yet.</p>
+                </div>
+            @endforelse
         </div>
 
         <div class="pt-3 border-t border-slate-100 flex justify-end">
@@ -253,7 +387,7 @@
             </div>
             <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
                 <p class="font-bold text-slate-800 mb-1">👩‍🏫 How do I ask my teacher for help?</p>
-                <p class="text-slate-600">Click the "Ask Help" button on {{ $teacherDisplayName }}'s card or click "Support &rarr; Ask {{ $teacherDisplayName }}" in the sidebar anytime you have a question!</p>
+                <p class="text-slate-600">Click the "Ask Help" button on {{ $teacherDisplayName }}'s card or click "Support &rarr; Messages with Teacher" in the sidebar anytime you have a question!</p>
             </div>
             <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
                 <p class="font-bold text-slate-800 mb-1">🔍 What is Quick Find (⌘K)?</p>
