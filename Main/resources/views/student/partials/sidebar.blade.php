@@ -1,5 +1,51 @@
 @props(['active' => 'dashboard'])
 
+@php
+    $sidebarUser = Auth::user();
+
+    $sidebarStudent = $sidebarUser?->lrn
+        ? \App\Models\Student::with(['schoolClass.teacher'])->where('lrn', $sidebarUser->lrn)->first()
+        : null;
+
+    $sidebarClass = $sidebarStudent?->schoolClass;
+    $sidebarGradeLevel = $sidebarClass?->grade_level ?: 'Grade 1';
+    $sidebarSection = $sidebarClass?->section ?: 'Section A';
+    $sidebarClassLabel = $sidebarClass?->class_name ?: ($sidebarGradeLevel . ' - ' . $sidebarSection);
+
+    $sidebarTeacher = $sidebarClass?->teacher;
+    $sidebarTeacherName = $sidebarTeacher
+        ? trim($sidebarTeacher->first_name . ' ' . $sidebarTeacher->last_name)
+        : 'My Teacher';
+
+    // Real-time assignments from the teacher for this student's section
+    $sidebarAssignments = $sidebarStudent?->class_id
+        ? \App\Models\Assignment::where('class_id', $sidebarStudent->class_id)
+            ->orderByRaw('due_date IS NULL, due_date ASC')
+            ->latest()
+            ->get()
+        : collect();
+
+    // Real-time quarterly averages from uploaded grades (1st, 2nd, 3rd Quarter)
+    $sidebarGrades = $sidebarStudent
+        ? \App\Models\Grade::where('student_id', $sidebarStudent->id)
+            ->whereIn('quarter', ['1st', '2nd', '3rd'])
+            ->get()
+        : collect();
+
+    $q1Avg = $sidebarGrades->where('quarter', '1st')->avg('quarterly_grade');
+    $q2Avg = $sidebarGrades->where('quarter', '2nd')->avg('quarterly_grade');
+    $q3Avg = $sidebarGrades->where('quarter', '3rd')->avg('quarterly_grade');
+
+    // Unread teacher replies count
+    $unreadRepliesCount = ($sidebarStudent && $sidebarTeacher)
+        ? \App\Models\TeacherMessage::where('student_id', $sidebarStudent->id)
+            ->where('teacher_id', $sidebarTeacher->id)
+            ->where('sender', 'teacher')
+            ->where('is_read', false)
+            ->count()
+        : 0;
+@endphp
+
 <!-- Student Navigation Sidebar Component -->
 <aside class="relative flex flex-col justify-between shrink-0 transition-all duration-300 ease-in-out z-40 select-none h-screen max-h-screen overflow-hidden"
        :class="sidebarCollapsed ? 'w-[74px]' : 'w-64'"
@@ -49,7 +95,7 @@
                         <div class="text-left">
                             <span class="text-sm font-bold tracking-wide block leading-tight">Student</span>
                             <span class="text-[10px] text-sky-100 font-medium block opacity-90 truncate max-w-[100px]">
-                                {{ Auth::user()->name ?? 'Learner' }}
+                                {{ $sidebarUser->name ?? 'Learner' }}
                             </span>
                         </div>
                     </div>
@@ -72,10 +118,10 @@
                      style="display: none;">
                     
                     <div class="pb-2 border-b border-slate-700/60 mb-2">
-                        <p class="font-bold text-white text-sm">{{ Auth::user()->name ?? 'Student' }}</p>
-                        <p class="text-[11px] text-slate-400">LRN: {{ Auth::user()->lrn ?? '1092837401' }}</p>
+                        <p class="font-bold text-white text-sm">{{ $sidebarUser->name ?? 'Student' }}</p>
+                        <p class="text-[11px] text-slate-400">LRN: {{ $sidebarUser->lrn ?? 'N/A' }}</p>
                         <span class="inline-block mt-1 px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 font-bold text-[10px]">
-                            Grade 4 - Diamond
+                            {{ $sidebarClassLabel }}
                         </span>
                     </div>
 
@@ -228,14 +274,14 @@
                      x-transition:enter-end="opacity-100 translate-y-0"
                      class="pl-11 pr-2 py-1 space-y-1 text-xs" 
                      style="display: none;">
-                    <a href="{{ route('student.dashboard') }}#subjects" class="block py-1.5 text-slate-300 hover:text-white transition">
-                        🏫 Grade 1 - Section A
+                    <a href="{{ route('student.dashboard') }}#subjects" class="block py-1.5 text-slate-300 hover:text-white transition truncate">
+                        🏫 {{ $sidebarClassLabel }}
                     </a>
                     <button type="button" @click="showScheduleModal = true" class="block py-1.5 text-indigo-300 hover:text-white transition text-left w-full cursor-pointer">
                         📅 Daily Schedule
                     </button>
                     <button type="button" @click="showTeacherModal = true" class="block py-1.5 text-slate-300 hover:text-white transition text-left w-full cursor-pointer">
-                        👩‍🏫 Ask My Teacher
+                        👩‍🏫 Ask {{ $sidebarTeacherName }}
                     </button>
                 </div>
 
@@ -246,7 +292,7 @@
                 </div>
             </div>
 
-            <!-- 4. ASSIGNMENTS (Accordion) -->
+            <!-- 4. ASSIGNMENTS (Dynamic Teacher-Assigned Tasks) -->
             <div class="relative group" x-data="{ openMenu: false }">
                 <button type="button" 
                         @click="if (sidebarCollapsed) { sidebarCollapsed = false; openMenu = true; } else { openMenu = !openMenu; }"
@@ -265,12 +311,18 @@
                         <span x-show="!sidebarCollapsed" class="whitespace-nowrap tracking-wide">Assignments</span>
                     </div>
 
-                    <svg x-show="!sidebarCollapsed" 
-                         class="w-2.5 h-2.5 text-slate-400 group-hover:text-slate-200 transition-transform duration-200" 
-                         :class="openMenu ? 'rotate-180 text-white' : ''" 
-                         viewBox="0 0 10 6" fill="currentColor">
-                        <path d="M0 0l5 6 5-6z"/>
-                    </svg>
+                    <div x-show="!sidebarCollapsed" class="flex items-center space-x-1.5">
+                        @if($sidebarAssignments->count() > 0)
+                            <span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-orange-500/20 text-orange-300">
+                                {{ $sidebarAssignments->count() }}
+                            </span>
+                        @endif
+                        <svg class="w-2.5 h-2.5 text-slate-400 group-hover:text-slate-200 transition-transform duration-200" 
+                             :class="openMenu ? 'rotate-180 text-white' : ''" 
+                             viewBox="0 0 10 6" fill="currentColor">
+                            <path d="M0 0l5 6 5-6z"/>
+                        </svg>
+                    </div>
                 </button>
 
                 <div x-show="!sidebarCollapsed && openMenu" 
@@ -279,26 +331,30 @@
                      x-transition:enter-end="opacity-100 translate-y-0"
                      class="pl-11 pr-2 py-1 space-y-1 text-xs" 
                      style="display: none;">
-                    <a href="{{ route('student.dashboard') }}#homework" class="block py-1.5 text-slate-300 hover:text-white transition">
-                        📝 Today's Homework
+                    <a href="{{ route('student.dashboard') }}#homework" class="block py-1.5 text-orange-300 hover:text-white font-semibold transition">
+                        📝 Today's Homework ({{ $sidebarAssignments->count() }})
                     </a>
-                    <button type="button" @click="showModal = true" class="block py-1.5 text-orange-300 hover:text-white transition text-left w-full cursor-pointer">
-                        🎨 Animal Drawing Task
-                    </button>
-                    <a href="{{ route('student.dashboard') }}#homework" class="block py-1.5 text-slate-300 hover:text-white transition">
-                        ✅ Completed Tasks (2/3)
-                    </a>
+
+                    @forelse($sidebarAssignments->take(4) as $task)
+                        <a href="{{ route('student.dashboard') }}#homework"
+                           class="block py-1 text-slate-300 hover:text-white transition truncate"
+                           title="{{ $task->title }} ({{ $task->subject }})">
+                            • {{ $task->title }}
+                        </a>
+                    @empty
+                        <span class="block py-1 text-slate-400 italic">No active assignments</span>
+                    @endforelse
                 </div>
 
                 <div x-show="sidebarCollapsed" 
                      class="opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-200 absolute left-full top-1/2 -translate-y-1/2 ml-3 bg-[#0d1624] text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xl border border-slate-700 whitespace-nowrap z-50 flex items-center">
-                    <span>Assignments</span>
+                    <span>Assignments ({{ $sidebarAssignments->count() }})</span>
                     <div class="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-[#0d1624] border-l border-b border-slate-700 transform rotate-45"></div>
                 </div>
             </div>
 
-            <!-- 5. GRADING (Accordion) -->
-            <div class="relative group" x-data="{ openMenu: false }">
+            <!-- 5. GRADING (Dynamic 1st-3rd Quarter Averages) -->
+            <div class="relative group" x-data="{ openMenu: {{ $active === 'grades' ? 'true' : 'false' }} }">
                 <button type="button" 
                         @click="if (sidebarCollapsed) { sidebarCollapsed = false; openMenu = true; } else { openMenu = !openMenu; }"
                         class="w-full flex items-center rounded-xl transition duration-200 font-medium text-sm cursor-pointer text-left {{ $active === 'grades' ? 'bg-[#1b2b42] text-white font-bold shadow-xs border border-white/10' : 'text-slate-300 hover:text-white hover:bg-white/5' }}"
@@ -330,16 +386,16 @@
                      class="pl-11 pr-2 py-1 space-y-1 text-xs" 
                      style="display: none;">
                     <a href="{{ route('student.grades') }}" class="block py-1.5 text-teal-300 hover:text-white font-semibold transition">
-                        📊 View Full Report Card
+                        📊 View Report Card
                     </a>
                     <a href="{{ route('student.grades') }}?quarter=q1" class="block py-1.5 text-slate-300 hover:text-white transition">
-                        🥇 1st Quarter (92.5%)
+                        🥇 1st Quarter {{ $q1Avg !== null ? '(' . number_format($q1Avg, 1) . '%)' : '' }}
                     </a>
                     <a href="{{ route('student.grades') }}?quarter=q2" class="block py-1.5 text-slate-300 hover:text-white transition">
-                        🥈 2nd Quarter (91.8%)
+                        🥈 2nd Quarter {{ $q2Avg !== null ? '(' . number_format($q2Avg, 1) . '%)' : '' }}
                     </a>
                     <a href="{{ route('student.grades') }}?quarter=q3" class="block py-1.5 text-slate-300 hover:text-white transition">
-                        🥉 3rd Quarter
+                        🥉 3rd Quarter {{ $q3Avg !== null ? '(' . number_format($q3Avg, 1) . '%)' : '' }}
                     </a>
                 </div>
 
@@ -350,61 +406,7 @@
                 </div>
             </div>
 
-            <!-- 6. CURRICULUM (Accordion) -->
-            <div class="relative group" x-data="{ openMenu: false }">
-                <button type="button" 
-                        @click="if (sidebarCollapsed) { sidebarCollapsed = false; openMenu = true; } else { openMenu = !openMenu; }"
-                        class="w-full flex items-center rounded-xl transition duration-200 font-medium text-sm text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer text-left"
-                        :class="sidebarCollapsed ? 'justify-center p-3' : 'justify-between px-3 py-2.5'">
-                    
-                    <div class="flex items-center space-x-3.5">
-                        <svg class="w-5 h-5 shrink-0 text-slate-300 group-hover:text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M4 19.5v-13A2.5 2.5 0 0 1 6.5 4H12v15H6.5A2.5 2.5 0 0 0 4 19.5z"/>
-                            <path d="M20 19.5v-13A2.5 2.5 0 0 0 17.5 4H12v15h5.5a2.5 2.5 0 0 1 2.5 2.5z"/>
-                            <path d="M6.5 8h3.5"/>
-                            <path d="M6.5 11h3.5"/>
-                            <path d="M14 8h3.5"/>
-                            <path d="M14 11h3.5"/>
-                        </svg>
-                        <span x-show="!sidebarCollapsed" class="whitespace-nowrap tracking-wide">Curriculum</span>
-                    </div>
-
-                    <svg x-show="!sidebarCollapsed" 
-                         class="w-2.5 h-2.5 text-slate-400 group-hover:text-slate-200 transition-transform duration-200" 
-                         :class="openMenu ? 'rotate-180 text-white' : ''" 
-                         viewBox="0 0 10 6" fill="currentColor">
-                        <path d="M0 0l5 6 5-6z"/>
-                    </svg>
-                </button>
-
-                <div x-show="!sidebarCollapsed && openMenu" 
-                     x-transition:enter="transition ease-out duration-150"
-                     x-transition:enter-start="opacity-0 -translate-y-1"
-                     x-transition:enter-end="opacity-100 translate-y-0"
-                     class="pl-11 pr-2 py-1 space-y-1 text-xs" 
-                     style="display: none;">
-                    <a href="{{ route('student.dashboard') }}#subjects" class="block py-1.5 text-slate-300 hover:text-white transition">
-                        🔢 Mathematics
-                    </a>
-                    <a href="{{ route('student.dashboard') }}#subjects" class="block py-1.5 text-slate-300 hover:text-white transition">
-                        🔬 Science
-                    </a>
-                    <a href="{{ route('student.dashboard') }}#subjects" class="block py-1.5 text-slate-300 hover:text-white transition">
-                        📚 English & Reading
-                    </a>
-                    <a href="{{ route('student.dashboard') }}#subjects" class="block py-1.5 text-slate-300 hover:text-white transition">
-                        🎨 MAPEH & EsP
-                    </a>
-                </div>
-
-                <div x-show="sidebarCollapsed" 
-                     class="opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-200 absolute left-full top-1/2 -translate-y-1/2 ml-3 bg-[#0d1624] text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xl border border-slate-700 whitespace-nowrap z-50 flex items-center">
-                    <span>Curriculum</span>
-                    <div class="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-[#0d1624] border-l border-b border-slate-700 transform rotate-45"></div>
-                </div>
-            </div>
-
-            <!-- 7. SUPPORT (Accordion) -->
+            <!-- 6. SUPPORT (Messages & Guide) -->
             <div class="relative group" x-data="{ openMenu: false }">
                 <button type="button" 
                         @click="if (sidebarCollapsed) { sidebarCollapsed = false; openMenu = true; } else { openMenu = !openMenu; }"
@@ -421,12 +423,18 @@
                         <span x-show="!sidebarCollapsed" class="whitespace-nowrap tracking-wide">Support</span>
                     </div>
 
-                    <svg x-show="!sidebarCollapsed" 
-                         class="w-2.5 h-2.5 text-slate-400 group-hover:text-slate-200 transition-transform duration-200" 
-                         :class="openMenu ? 'rotate-180 text-white' : ''" 
-                         viewBox="0 0 10 6" fill="currentColor">
-                        <path d="M0 0l5 6 5-6z"/>
-                    </svg>
+                    <div x-show="!sidebarCollapsed" class="flex items-center space-x-1.5">
+                        @if($unreadRepliesCount > 0)
+                            <span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-sky-500 text-white">
+                                {{ $unreadRepliesCount }}
+                            </span>
+                        @endif
+                        <svg class="w-2.5 h-2.5 text-slate-400 group-hover:text-slate-200 transition-transform duration-200" 
+                             :class="openMenu ? 'rotate-180 text-white' : ''" 
+                             viewBox="0 0 10 6" fill="currentColor">
+                            <path d="M0 0l5 6 5-6z"/>
+                        </svg>
+                    </div>
                 </button>
 
                 <div x-show="!sidebarCollapsed && openMenu" 
@@ -435,8 +443,11 @@
                      x-transition:enter-end="opacity-100 translate-y-0"
                      class="pl-11 pr-2 py-1 space-y-1 text-xs" 
                      style="display: none;">
-                    <button type="button" @click="showTeacherModal = true" class="block py-1.5 text-sky-300 hover:text-white transition text-left w-full cursor-pointer">
-                        💬 Ask My Teacher
+                    <button type="button" @click="showTeacherModal = true" class="flex items-center justify-between py-1.5 text-sky-300 hover:text-white transition text-left w-full cursor-pointer">
+                        <span>💬 Messages with Teacher</span>
+                        @if($unreadRepliesCount > 0)
+                            <span class="px-1.5 py-0.2 bg-sky-500 text-white text-[10px] font-bold rounded-full">{{ $unreadRepliesCount }}</span>
+                        @endif
                     </button>
                     <button type="button" @click="showHelpModal = true" class="block py-1.5 text-slate-300 hover:text-white transition text-left w-full cursor-pointer">
                         ❓ Student Guide
@@ -460,35 +471,17 @@
                 @csrf
                 <button type="submit"
                         title="Log Out"
-                        class="w-full flex items-center rounded-xl transition duration-200 font-bold text-xs text-slate-900 bg-white/80 hover:bg-white shadow-sm cursor-pointer"
-                        :class="sidebarCollapsed ? 'justify-center p-3' : 'justify-center space-x-2 px-3 py-2.5'">
-                    <i class="fa-solid fa-right-from-bracket text-red-600"></i>
-                    <span x-show="!sidebarCollapsed">Log Out</span>
+                        class="w-full flex items-center rounded-xl transition duration-200 font-semibold text-sm text-rose-100 hover:text-white hover:bg-rose-500/25 cursor-pointer"
+                        :class="sidebarCollapsed ? 'justify-center p-3' : 'space-x-3.5 px-3 py-2.5'">
+                    <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                        <polyline points="16 17 21 12 16 7"/>
+                        <line x1="21" y1="12" x2="9" y2="12"/>
+                    </svg>
+                    <span x-show="!sidebarCollapsed" class="whitespace-nowrap tracking-wide">Log Out</span>
                 </button>
             </form>
         </div>
 
     </div>
 </aside>
-
-<style>
-    /* Custom Sidebar Scrollbar */
-    .custom-scrollbar {
-        scrollbar-width: thin;
-        scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
-    }
-    .custom-scrollbar::-webkit-scrollbar {
-        width: 5px;
-    }
-    .custom-scrollbar::-webkit-scrollbar-track {
-        background: rgba(15, 23, 42, 0.25);
-        border-radius: 9999px;
-    }
-    .custom-scrollbar::-webkit-scrollbar-thumb {
-        background: rgba(148, 163, 184, 0.45);
-        border-radius: 9999px;
-    }
-    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-        background: rgba(56, 189, 248, 0.75);
-    }
-</style>

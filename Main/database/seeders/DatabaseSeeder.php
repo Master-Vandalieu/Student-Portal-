@@ -2,147 +2,201 @@
 
 namespace Database\Seeders;
 
-use App\Models\User;
-use App\Models\Teacher;
+use App\Models\Assignment;
+use App\Models\Attendance;
+use App\Models\Grade;
+use App\Models\Schedule;
 use App\Models\SchoolClass;
 use App\Models\Student;
+use App\Models\Teacher;
+use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        DB::transaction(function () {
+        // 1. School Admin Account
+        User::updateOrCreate(
+            ['email' => 'admin@gradely.edu.ph'],
+            [
+                'name' => 'School Admin',
+                'role' => 'admin',
+                'password' => Hash::make('password123'),
+            ]
+        );
 
-            /*
-            |--------------------------------------------------------------------------
-            | 1. Maria Santos - Teacher Account
-            |--------------------------------------------------------------------------
-            */
+        // 2. Sample Teachers
+        $teacher1 = Teacher::updateOrCreate(
+            ['employee_id' => 'TCH-2026-001'],
+            [
+                'first_name' => 'Maria',
+                'middle_name' => 'Cruz',
+                'last_name' => 'Santos',
+                'contact_number' => '09171234567',
+                'address' => 'Ginatilan, Cebu',
+                'password' => Hash::make('password123'),
+            ]
+        );
 
-            // Find Maria's existing teacher record first.
-            $existingTeacher = Teacher::where(
-                'employee_id',
-                'EMP-2026-001'
-            )->first();
+        $teacher2 = Teacher::updateOrCreate(
+            ['employee_id' => 'TCH-2026-002'],
+            [
+                'first_name' => 'Juan',
+                'middle_name' => 'Dela',
+                'last_name' => 'Reyes',
+                'contact_number' => '09187654321',
+                'address' => 'Ginatilan, Cebu',
+                'password' => Hash::make('password123'),
+            ]
+        );
 
-            // Reuse her linked user account when available.
-            $teacherUser = $existingTeacher
-                ? User::find($existingTeacher->user_id)
-                : null;
+        // 3. Class Sections
+        $class1 = SchoolClass::updateOrCreate(
+            ['class_name' => 'Grade 1 - Section A', 'school_year' => '2026-2027'],
+            [
+                'teacher_id' => $teacher1->id,
+                'grade_level' => 'Grade 1',
+                'section' => 'Section A',
+                'room' => 'Room 101',
+            ]
+        );
 
-            if (! $teacherUser) {
-                $teacherUser = User::firstOrCreate(
-                    [
-                        'name' => 'Maria Santos',
-                        'role' => 'teacher',
-                    ],
-                    [
-                        'password' => 'password123',
-                    ]
-                );
-            }
+        $class2 = SchoolClass::updateOrCreate(
+            ['class_name' => 'Grade 2 - Section B', 'school_year' => '2026-2027'],
+            [
+                'teacher_id' => $teacher2->id,
+                'grade_level' => 'Grade 2',
+                'section' => 'Section B',
+                'room' => 'Room 102',
+            ]
+        );
 
-            $teacherUser->update([
-                'name' => 'Maria Santos',
-                'role' => 'teacher',
-            ]);
+        // 4. Sample Students (with matching Student Portal User accounts)
+        $sampleStudents = [
+            [
+                'lrn' => '123456789001',
+                'first_name' => 'Angela',
+                'middle_name' => 'Mendoza',
+                'last_name' => 'Villanueva',
+                'gender' => 'Female',
+                'class_id' => $class1->id,
+            ],
+            [
+                'lrn' => '123456789002',
+                'first_name' => 'Gabriel',
+                'middle_name' => 'Torres',
+                'last_name' => 'Bautista',
+                'gender' => 'Male',
+                'class_id' => $class1->id,
+            ],
+            [
+                'lrn' => '123456789003',
+                'first_name' => 'Sofia',
+                'middle_name' => 'Ramos',
+                'last_name' => 'Fernandez',
+                'gender' => 'Female',
+                'class_id' => $class2->id,
+            ],
+        ];
 
-            $teacher = Teacher::firstOrNew([
-                'employee_id' => 'EMP-2026-001',
-            ]);
+        $createdStudents = [];
+        foreach ($sampleStudents as $data) {
+            $student = Student::updateOrCreate(
+                ['lrn' => $data['lrn']],
+                $data
+            );
+            $createdStudents[] = $student;
 
-            $teacher->user_id = $teacherUser->id;
-            $teacher->first_name = 'Maria';
-            $teacher->middle_name = 'Clara';
-            $teacher->last_name = 'Santos';
-
-            // Only assign the default password if this is a new account
-            // or the existing account has no password.
-            if (! $teacher->exists || blank($teacher->password)) {
-                $teacher->password = 'password123';
-            }
-
-            $teacher->save();
-
-
-            /*
-            |--------------------------------------------------------------------------
-            | 2. Maria's Grade 1 - Section A
-            |--------------------------------------------------------------------------
-            */
-
-            $class = SchoolClass::updateOrCreate(
+            $fullName = trim($data['first_name'] . ' ' . ($data['middle_name'] ? $data['middle_name'] . ' ' : '') . $data['last_name']);
+            User::updateOrCreate(
+                ['lrn' => $data['lrn']],
                 [
-                    'teacher_id' => $teacher->id,
-                    'class_name' => 'Grade 1 - Section A',
-                ],
-                [
-                    'grade_level' => 'Grade 1',
-                    'section' => 'Section',
-                    'school_year' => '2026-2027',
-                    'room' => 'Room 2',
+                    'name' => $fullName,
+                    'email' => $data['lrn'] . '@student.ginatilan.edu.ph',
+                    'role' => 'student',
+                    'password' => Hash::make($data['lrn']),
                 ]
             );
+        }
 
-            /*
-            |--------------------------------------------------------------------------
-            | 3. Rene Baterbonia - Student Account
-            |--------------------------------------------------------------------------
-            */
+        // 5. Sample Schedule Slots for Grade 1 - Section A
+        Schedule::where('class_id', $class1->id)->delete();
+        $slots = [
+            ['day_of_week' => 'Mon - Fri', 'time_slot' => '7:30 AM - 8:00 AM',   'subject' => 'Flag Ceremony & Homeroom', 'is_break' => false, 'sort_order' => 1],
+            ['day_of_week' => 'Mon - Fri', 'time_slot' => '8:00 AM - 9:00 AM',   'subject' => 'Mathematics',              'is_break' => false, 'sort_order' => 2],
+            ['day_of_week' => 'Mon - Fri', 'time_slot' => '9:00 AM - 9:30 AM',   'subject' => 'Morning Recess',           'is_break' => true,  'sort_order' => 3],
+            ['day_of_week' => 'Mon - Fri', 'time_slot' => '9:30 AM - 10:30 AM',  'subject' => 'English',                  'is_break' => false, 'sort_order' => 4],
+            ['day_of_week' => 'Mon - Fri', 'time_slot' => '10:30 AM - 11:30 AM', 'subject' => 'Science',                  'is_break' => false, 'sort_order' => 5],
+            ['day_of_week' => 'Mon - Fri', 'time_slot' => '11:30 AM - 1:00 PM',  'subject' => 'Lunch Break',              'is_break' => true,  'sort_order' => 6],
+            ['day_of_week' => 'Mon - Fri', 'time_slot' => '1:00 PM - 2:00 PM',   'subject' => 'Filipino',                 'is_break' => false, 'sort_order' => 7],
+        ];
 
-            $studentUser = User::firstOrNew([
-                'lrn' => '098765432111',
+        foreach ($slots as $slot) {
+            Schedule::create([
+                'class_id' => $class1->id,
+                'teacher_id' => $slot['is_break'] ? null : $teacher1->id,
+                'day_of_week' => $slot['day_of_week'],
+                'time_slot' => $slot['time_slot'],
+                'subject' => $slot['subject'],
+                'room' => $class1->room,
+                'is_break' => $slot['is_break'],
+                'sort_order' => $slot['sort_order'],
             ]);
+        }
 
-            $studentUser->name = 'Rene Noja Baterbonia';
-            $studentUser->role = 'student';
-
-            if (! $studentUser->exists) {
-                $studentUser->password = 'testpass2';
+        // 6. Sample Grades (1st - 3rd Quarter) & Assignment
+        $subjects = ['Mathematics', 'Science', 'English', 'Filipino', 'Araling Panlipunan', 'MAPEH', 'EsP', 'Mother Tongue'];
+        foreach ($createdStudents as $student) {
+            foreach (['1st', '2nd', '3rd'] as $qIndex => $quarter) {
+                foreach ($subjects as $sIndex => $subject) {
+                    $score = 86 + (($qIndex + $sIndex) % 9);
+                    Grade::updateOrCreate(
+                        [
+                            'student_id' => $student->id,
+                            'subject' => $subject,
+                            'quarter' => $quarter,
+                            'school_year' => '2026-2027',
+                        ],
+                        [
+                            'class_id' => $student->class_id,
+                            'teacher_id' => $student->class_id === $class1->id ? $teacher1->id : $teacher2->id,
+                            'written_work' => $score,
+                            'performance_task' => $score,
+                            'quarterly_assessment' => $score,
+                            'initial_grade' => $score,
+                            'quarterly_grade' => $score,
+                            'remarks' => 'Passed',
+                        ]
+                    );
+                }
             }
 
-            $studentUser->save();
-
-            Student::updateOrCreate(
+            Attendance::updateOrCreate(
                 [
-                    'lrn' => '098765432111',
+                    'class_id' => $student->class_id,
+                    'student_id' => $student->id,
+                    'attendance_date' => Carbon::now('Asia/Manila')->toDateString(),
                 ],
                 [
-                    'first_name' => 'Rene',
-                    'middle_name' => 'Noja',
-                    'last_name' => 'Baterbonia',
-                    'date_of_birth' => '2026-11-01',
-                    'gender' => 'Male',
-                    'address' => 'To the moon, squirtsquirt',
-                    'class_id' => $class->id,
+                    'teacher_id' => $student->class_id === $class1->id ? $teacher1->id : $teacher2->id,
+                    'status' => 'present',
                 ]
             );
+        }
 
-            /*
-            |--------------------------------------------------------------------------
-            | 4. Maria's Mathematics Grading Configuration
-            |--------------------------------------------------------------------------
-            */
-
-            DB::table('grading_configurations')->updateOrInsert(
-                [
-                    'class_id' => $class->id,
-                    'subject' => 'Mathematics',
-                    'quarter' => '2nd',
-                    'school_year' => '2026-2027',
-                ],
-                [
-                    'teacher_id' => $teacher->id,
-                    'grading_framework' => 'numerical',
-                    'written_work_weight' => 40,
-                    'performance_task_weight' => 40,
-                    'quarterly_assessment_weight' => 20,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]
-            );
-        });
+        Assignment::updateOrCreate(
+            ['class_id' => $class1->id, 'title' => 'Basic Addition & Subtraction Worksheet'],
+            [
+                'teacher_id' => $teacher1->id,
+                'subject' => 'Mathematics',
+                'description' => 'Complete numbers 1 to 10 in your math notebook.',
+                'due_date' => Carbon::now('Asia/Manila')->addDays(3)->toDateString(),
+                'total_points' => 20,
+                'status' => 'Active',
+            ]
+        );
     }
 }
