@@ -2,19 +2,22 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Teacher;
+use App\Models\Attendance;
+use App\Models\Grade;
+use App\Models\Schedule;
 use App\Models\SchoolClass;
 use App\Models\Student;
+use App\Models\Teacher;
 use App\Models\User;
-use App\Models\Schedule;
-use App\Models\Grade;
-use App\Models\Attendance;
+use App\Services\StudentImportService;
 use Carbon\Carbon;
-use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Throwable;
 
 class AdminController extends Controller
 {
@@ -174,7 +177,7 @@ class AdminController extends Controller
             'room' => ['nullable', 'string', 'max:50'],
         ]);
 
-        $className = trim($validated['grade_level']) . ' - ' . trim($validated['section']);
+        $className = trim($validated['grade_level']).' - '.trim($validated['section']);
 
         SchoolClass::create([
             'teacher_id' => $validated['teacher_id'],
@@ -200,7 +203,7 @@ class AdminController extends Controller
             'room' => ['nullable', 'string', 'max:50'],
         ]);
 
-        $className = trim($validated['grade_level']) . ' - ' . trim($validated['section']);
+        $className = trim($validated['grade_level']).' - '.trim($validated['section']);
 
         $schoolClass->update([
             'teacher_id' => $validated['teacher_id'],
@@ -272,14 +275,14 @@ class AdminController extends Controller
         ]);
 
         // Ensure a corresponding Student Portal login account exists
-        $fullName = trim($validated['first_name'] . ' ' . ($validated['middle_name'] ? $validated['middle_name'] . ' ' : '') . $validated['last_name']);
+        $fullName = trim($validated['first_name'].' '.($validated['middle_name'] ? $validated['middle_name'].' ' : '').$validated['last_name']);
         $initialPassword = $validated['password'] ?: $validated['lrn'];
 
         User::updateOrCreate(
             ['lrn' => $validated['lrn']],
             [
                 'name' => $fullName,
-                'email' => $validated['lrn'] . '@student.ginatilan.edu.ph',
+                'email' => $validated['lrn'].'@student.ginatilan.edu.ph',
                 'role' => 'student',
                 'password' => Hash::make($initialPassword),
             ]
@@ -313,7 +316,7 @@ class AdminController extends Controller
             'class_id' => $validated['class_id'],
         ]);
 
-        $fullName = trim($validated['first_name'] . ' ' . ($validated['middle_name'] ? $validated['middle_name'] . ' ' : '') . $validated['last_name']);
+        $fullName = trim($validated['first_name'].' '.($validated['middle_name'] ? $validated['middle_name'].' ' : '').$validated['last_name']);
         $user = User::where('lrn', $oldLrn)->first();
         if ($user) {
             $userData = [
@@ -337,6 +340,177 @@ class AdminController extends Controller
         $student->delete();
 
         return back()->with('success', "Student {$name} removed.");
+    }
+
+    /**
+     * Bulk Student Import - Upload & Preview
+     */
+    public function studentsImport(): View
+    {
+        $classes = SchoolClass::with('teacher')
+            ->orderBy('grade_level')
+            ->orderBy('section')
+            ->get();
+
+        $gradeLevels = $classes->pluck('grade_level')
+            ->filter()
+            ->unique()
+            ->values();
+
+        $preview = session('student_import_preview');
+
+        return view('admin.students.import', compact('classes', 'gradeLevels', 'preview'));
+    }
+
+    public function previewStudentImport(Request $request, StudentImportService $importService): RedirectResponse
+    {
+        $validated = $request->validate([
+            'students_file' => ['required', 'file', 'extensions:csv,txt,xlsx,xls', 'max:5120'],
+            'grade_level' => ['required', 'string', 'max:50'],
+            'class_id' => ['required', 'integer', 'exists:classes,id'],
+        ]);
+
+        $schoolClass = SchoolClass::findOrFail($validated['class_id']);
+
+        if (trim((string) $schoolClass->grade_level) !== trim((string) $validated['grade_level'])) {
+            return back()
+                ->withErrors(['class_id' => 'The selected section does not belong to the selected grade level.'])
+                ->withInput();
+        }
+
+        try {
+            $rows = $importService->readStudentsFile($request->file('students_file'));
+        } catch (\RuntimeException $exception) {
+            return back()
+                ->withErrors(['students_file' => $exception->getMessage()])
+                ->withInput();
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return back()
+                ->withErrors(['students_file' => 'The file could not be read. Make sure it is a valid Excel (.xlsx) or CSV file.'])
+                ->withInput();
+        }
+
+        $preparedRows = $importService->validateRows($rows, $schoolClass->id);
+
+        session()->put('student_import_preview', [
+            'token' => Str::random(40),
+            'file_name' => $request->file('students_file')->getClientOriginalName(),
+            'class_id' => $schoolClass->id,
+            'grade_level' => $schoolClass->grade_level,
+            'rows' => $preparedRows,
+            'created_at' => now()->toDateTimeString(),
+        ]);
+
+        return redirect()->route('admin.students.import')
+            ->with('status', 'File parsed successfully. Review the rows below, correct any errors, then confirm enrollment.');
+    }
+
+    public function confirmStudentImport(Request $request, StudentImportService $importService): RedirectResponse
+    {
+        $validated = $request->validate([
+            'token' => ['required', 'string'],
+            'rows' => ['required', 'array', 'min:1', 'max:1000'],
+        ]);
+
+        $preview = session('student_import_preview');
+
+        if (! is_array($preview) || ! isset($preview['token']) || ! hash_equals((string) $preview['token'], (string) $validated['token'])) {
+            return redirect()->route('admin.students.import')
+                ->withErrors(['import' => 'Your import preview expired. Please upload the file again.']);
+        }
+
+        $rows = [];
+
+        foreach ($request->input('rows', []) as $index => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $rows[] = [
+                'row_number' => (int) ($row['row_number'] ?? ($index + 2)),
+                'lrn' => (string) ($row['lrn'] ?? ''),
+                'first_name' => (string) ($row['first_name'] ?? ''),
+                'middle_name' => (string) ($row['middle_name'] ?? ''),
+                'last_name' => (string) ($row['last_name'] ?? ''),
+                'gender' => (string) ($row['gender'] ?? ''),
+                'date_of_birth' => (string) ($row['date_of_birth'] ?? ''),
+                'address' => (string) ($row['address'] ?? ''),
+                'class_id' => (string) ($row['class_id'] ?? ($preview['class_id'] ?? '')),
+            ];
+        }
+
+        if ($rows === []) {
+            return redirect()->route('admin.students.import')
+                ->withErrors(['import' => 'No student rows were submitted. Please upload the file again.']);
+        }
+
+        $preparedRows = $importService->validateRows($rows, (int) ($preview['class_id'] ?? 0));
+        $hasErrors = collect($preparedRows)->contains(fn ($row) => ! empty($row['errors']));
+
+        if ($hasErrors) {
+            session()->put('student_import_preview', array_merge($preview, ['rows' => $preparedRows]));
+
+            return redirect()->route('admin.students.import')
+                ->withErrors(['import' => 'Some rows still have errors. Correct the highlighted fields and confirm again.']);
+        }
+
+        try {
+            $importedCount = $importService->importRows($preparedRows);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            session()->put('student_import_preview', array_merge($preview, ['rows' => $preparedRows]));
+
+            return redirect()->route('admin.students.import')
+                ->withErrors(['import' => 'The import could not be completed. Please review the rows and try again.']);
+        }
+
+        session()->forget('student_import_preview');
+
+        $schoolClass = SchoolClass::find($preview['class_id']);
+        $sectionName = $schoolClass?->class_name ? " into {$schoolClass->class_name}" : '';
+
+        return redirect()->route('admin.students.index')
+            ->with('success', "{$importedCount} student(s) imported successfully{$sectionName}.");
+    }
+
+    public function cancelStudentImport(): RedirectResponse
+    {
+        session()->forget('student_import_preview');
+
+        return redirect()->route('admin.students.import')
+            ->with('status', 'Import preview cleared.');
+    }
+
+    /**
+     * Download the CSV template for bulk student import.
+     */
+    public function downloadStudentImportTemplate()
+    {
+        $headers = [
+            'LRN',
+            'First Name',
+            'Middle Name',
+            'Last Name',
+            'Gender',
+            'Date of Birth',
+            'Address',
+        ];
+
+        $filename = 'student_bulk_import_template.csv';
+
+        return response()->streamDownload(function () use ($headers) {
+            $handle = fopen('php://output', 'w');
+
+            fwrite($handle, "\xEF\xBB\xBF");
+            fputcsv($handle, $headers, ',', '"', '');
+
+            fclose($handle);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
     }
 
     /**

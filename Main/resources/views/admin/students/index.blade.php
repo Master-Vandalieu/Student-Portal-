@@ -1,8 +1,20 @@
 <x-admin-layout active="students" title="Student Enrollment & Directory">
     <header class="bg-white border-b border-slate-200 px-6 py-4 sticky top-0 z-20">
-        <div class="max-w-7xl mx-auto">
-            <h1 class="text-xl font-extrabold text-slate-900">Student Master Enrollment</h1>
-            <p class="text-xs font-semibold text-slate-500">Enroll learners with 12-digit LRN, create student portal accounts, and assign sections</p>
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+                <h1 class="text-xl font-extrabold text-slate-900">Student Master Enrollment</h1>
+                <p class="text-xs font-semibold text-slate-500">Enroll learners with 12-digit LRN, create student portal accounts, and assign sections</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="{{ route('admin.students.import.template') }}"
+                   class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
+                    <i class="fa-solid fa-download"></i> Template
+                </a>
+                <a href="{{ route('admin.students.import') }}"
+                   class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition">
+                    <i class="fa-solid fa-file-arrow-up"></i> Bulk Import (Excel/CSV)
+                </a>
+            </div>
         </div>
     </header>
 

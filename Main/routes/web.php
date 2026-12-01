@@ -72,6 +72,19 @@ Route::middleware(['auth', 'verified', 'role:admin'])
         // Students Enrollment & Section Placement
         Route::get('/students', [AdminController::class, 'students'])
             ->name('students.index');
+
+        // Bulk Student Import (Excel/CSV)
+        Route::get('/students/import', [AdminController::class, 'studentsImport'])
+            ->name('students.import');
+        Route::get('/students/import/template', [AdminController::class, 'downloadStudentImportTemplate'])
+            ->name('students.import.template');
+        Route::post('/students/import/preview', [AdminController::class, 'previewStudentImport'])
+            ->name('students.import.preview');
+        Route::post('/students/import/confirm', [AdminController::class, 'confirmStudentImport'])
+            ->name('students.import.confirm');
+        Route::post('/students/import/cancel', [AdminController::class, 'cancelStudentImport'])
+            ->name('students.import.cancel');
+
         Route::post('/students', [AdminController::class, 'storeStudent'])
             ->name('students.store');
         Route::put('/students/{studentId}', [AdminController::class, 'updateStudent'])
