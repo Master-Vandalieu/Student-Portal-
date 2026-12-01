@@ -154,65 +154,68 @@ class TeacherController extends Controller
     /**
      * Save Attendance Roll Call
      */
-    public function saveAttendance(Request $request): RedirectResponse
-    {
-        $teacher = $this->getTeacher();
+    
+public function saveAttendance(Request $request): RedirectResponse
+{
+    $teacher = $this->getTeacher();
 
-        $request->validate([
-            'class_id' => 'required|exists:classes,id',
-            'attendance_date' => 'required|date',
-            'attendance' => 'required|array',
-        ]);
+    $validated = $request->validate([
+        'class_id' => 'required|exists:classes,id',
+        'attendance_date' => 'required|date',
+        'attendance' => 'required|array|min:1',
+        'attendance.*' => 'required|in:present,late,absent,excused',
+    ]);
 
-        $classId = $request->input('class_id');
-        $date = $request->input('attendance_date');
-        $attendanceData = $request->input('attendance', []);
+    $classId = $validated['class_id'];
+    $date = $validated['attendance_date'];
+    $attendanceData = $validated['attendance'];
 
-        abort_unless($teacher->classes()->whereKey($classId)->exists(), 403);
+    // Verify that this class belongs to the logged-in teacher.
+    $class = $teacher->classes()
+        ->whereKey($classId)
+        ->first();
 
-        foreach ($attendanceData as $studentId => $status) {
-            Attendance::updateOrCreate(
-                [
-                    'class_id' => $classId,
-                    'student_id' => $studentId,
-                    'attendance_date' => $date,
-                ],
-                [
-                    'teacher_id' => $teacher->id,
-                    'status' => in_array($status, ['present', 'late', 'absent', 'excused']) ? $status : 'present',
-                ]
-            );
-        }
+    abort_unless($class, 403);
 
-        return redirect()->route('teacher.attendance.index', [
-            'class_id' => $classId,
-            'date' => $date,
-        ])->with('success', 'Attendance for ' . date('F d, Y', strtotime($date)) . ' saved successfully!');
+    // Verify that every submitted student belongs to this class.
+    $validStudentIds = $class->students()
+        ->pluck('students.id')
+        ->all();
+
+    $invalidStudentIds = array_diff(
+        array_keys($attendanceData),
+        $validStudentIds
+    );
+
+    abort_if(!empty($invalidStudentIds), 403,
+        'Some students do not belong to this class.'
+    );
+
+    // Create new records or update existing records.
+    foreach ($attendanceData as $studentId => $status) {
+        Attendance::updateOrCreate(
+            [
+                'student_id' => $studentId,
+                'attendance_date' => $date,
+            ],
+            [
+                'class_id' => $classId,
+                'teacher_id' => $teacher->id,
+                'status' => $status,
+            ]
+        );
     }
 
-    /**
-     * Class Schedule & Timetable (Synced from Admin Master Schedules)
-     */
-    public function schedule(Request $request): View
-    {
-        $teacher = $this->getTeacher();
-        $classes = $teacher->classes()->orderBy('class_name')->get();
+    return redirect()->route('teacher.attendance.index', [
+        'class_id' => $classId,
+        'date' => $date,
+    ])->with(
+        'success',
+        'Attendance for ' . date('F d, Y', strtotime($date)) . ' saved successfully!'
+    );
+}
 
-        $schedules = \App\Models\Schedule::with(['schoolClass', 'teacher'])
-            ->where(function ($q) use ($teacher, $classes) {
-                $q->whereIn('class_id', $classes->pluck('id'))
-                  ->orWhere('teacher_id', $teacher->id);
-            })
-            ->orderBy('class_id')
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get();
-
-        $schedulesByClass = $schedules->groupBy('class_id');
-
-        return view('teacher.schedule.index', compact('teacher', 'classes', 'schedules', 'schedulesByClass'));
-    }
-
+   
     /**
      * Assignments Management
      */

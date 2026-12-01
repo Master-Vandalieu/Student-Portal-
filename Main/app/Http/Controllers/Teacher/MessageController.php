@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\Teacher;
 
 use App\Http\Controllers\Controller;
-use App\Models\Message;
 use App\Models\Student;
+use App\Models\TeacherMessage;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
@@ -38,21 +38,14 @@ class MessageController extends Controller
             ->where('role', 'student')
             ->firstOrFail();
 
-        // Ensure the teacher has a linked user account.
-        abort_unless(
-            $teacher->user_id &&
-            User::whereKey($teacher->user_id)->exists(),
-            403,
-            'Your teacher account is not linked to a user account.'
-        );
-
-        // Save the message.
-        Message::create([
-            'teacher_id' => $teacher->id,
+        // Save the message in the same table the student inbox reads from.
+        TeacherMessage::create([
             'student_id' => $student->id,
-            'sender_id' => $teacher->user_id,
-            'sender_type' => 'teacher',
-            'body' => $validated['body'],
+            'student_user_id' => $studentUser->id,
+            'teacher_id' => $teacher->id,
+            'sender' => 'teacher',
+            'message' => $validated['body'],
+            'is_read' => false,
         ]);
 
         return back()->with('success', 'Message sent successfully!');

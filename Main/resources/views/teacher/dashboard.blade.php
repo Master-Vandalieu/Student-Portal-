@@ -30,13 +30,6 @@
                     <kbd class="px-1.5 py-0.5 rounded bg-white text-slate-500 font-mono text-[10px] shadow-2xs border border-slate-200">⌘K</kbd>
                 </button>
 
-                <button type="button" 
-                        @click="showAnnouncementModal = true"
-                        class="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-bold transition cursor-pointer border border-amber-200">
-                    <i class="fa-solid fa-bullhorn text-xs"></i>
-                    <span>Announce</span>
-                </button>
-
                 <a href="{{ route('teacher.attendance.index') }}" 
                    class="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-[#00adef] hover:bg-[#009fdc] text-white text-xs font-bold shadow-md shadow-sky-500/20 transition cursor-pointer">
                     <i class="fa-solid fa-clipboard-check text-xs"></i>
@@ -68,8 +61,8 @@
                     </h2>
 
                     <p class="text-sm text-slate-300 max-w-2xl leading-relaxed">
-                        You have <span class="text-sky-300 font-bold">{{ $totalClasses }} assigned classes</span> with <span class="text-sky-300 font-bold">{{ $totalStudents }} active students</span>. Homeroom advisory for <span class="text-emerald-300 font-bold">Grade 4 - Diamond</span>.
-                    </p>
+    You have <span class="text-sky-300 font-bold">{{ $totalClasses }} assigned classes</span> with <span class="text-sky-300 font-bold">{{ $totalStudents }} active students</span>.
+</p>
                 </div>
 
                 <!-- Live Date & Shift Status -->
@@ -259,67 +252,10 @@
 
             </div>
 
-            <!-- Quick Teacher Shortcuts & Today's Schedule (1 col) -->
+            <!-- Quick Teacher Shortcuts (1 col) -->
             <div class="space-y-6">
                 
-                <!-- Quick Daily Timetable -->
-                <div class="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-4">
-                    <div class="flex items-center justify-between pb-2 border-b border-slate-100">
-                        <div>
-                            <h3 class="text-base font-bold text-slate-900">Today's Schedule</h3>
-                            <p class="text-xs text-slate-500">Monday Class Bell Times</p>
-                        </div>
-                        <a href="{{ route('teacher.schedule.index') }}" class="text-xs font-bold text-sky-600 hover:text-sky-700 transition">
-                            Full Week →
-                        </a>
-                    </div>
-
-                    <div class="space-y-2.5">
-                        <div class="p-3 rounded-2xl bg-sky-50/70 border border-sky-100 flex items-start space-x-3">
-                            <span class="text-xs font-bold text-sky-700 bg-white px-2 py-1 rounded-lg shrink-0 border border-sky-200">
-                                7:30 AM
-                            </span>
-                            <div>
-                                <p class="text-xs font-bold text-slate-900">Flag Ceremony & Homeroom</p>
-                                <p class="text-[11px] text-slate-500">Grade 4 - Diamond • Room 204</p>
-                            </div>
-                        </div>
-
-                        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-100 flex items-start space-x-3">
-                            <span class="text-xs font-bold text-slate-700 bg-white px-2 py-1 rounded-lg shrink-0 border border-slate-200">
-                                8:00 AM
-                            </span>
-                            <div>
-                                <p class="text-xs font-bold text-slate-900">Mathematics</p>
-                                <p class="text-[11px] text-slate-500">Grade 4 - Diamond • Lesson 8: Fractions</p>
-                            </div>
-                        </div>
-
-                        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-100 flex items-start space-x-3">
-                            <span class="text-xs font-bold text-slate-700 bg-white px-2 py-1 rounded-lg shrink-0 border border-slate-200">
-                                9:30 AM
-                            </span>
-                            <div>
-                                <p class="text-xs font-bold text-slate-900">Science & Health</p>
-                                <p class="text-[11px] text-slate-500">Grade 5 - Sapphire • Room 102</p>
-                            </div>
-                        </div>
-
-                        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-100 flex items-start space-x-3">
-                            <span class="text-xs font-bold text-slate-700 bg-white px-2 py-1 rounded-lg shrink-0 border border-slate-200">
-                                1:00 PM
-                            </span>
-                            <div>
-                                <p class="text-xs font-bold text-slate-900">English Reading Comprehension</p>
-                                <p class="text-[11px] text-slate-500">Grade 6 - Emerald • Room 301</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Teacher Quick Tool Shortcuts -->
-                <div class="bg-gradient-to-br from-[#101a2a] to-[#1e293b] rounded-3xl p-6 text-white shadow-md space-y-4">
-                    <h3 class="text-sm font-bold tracking-wide uppercase text-sky-400">
+ 
                         Quick Teacher Actions
                     </h3>
                     <div class="grid grid-cols-2 gap-2.5">
@@ -329,22 +265,6 @@
                             <i class="fa-solid fa-plus text-sky-400 mb-1.5 block group-hover:scale-110 transition-transform"></i>
                             <span class="text-xs font-bold block">Assignment</span>
                             <span class="text-[10px] text-slate-400">Post homework</span>
-                        </button>
-
-                        <button type="button" 
-                                @click="showAnnouncementModal = true"
-                                class="p-3 rounded-2xl bg-white/10 hover:bg-white/20 transition text-left cursor-pointer border border-white/10 group">
-                            <i class="fa-solid fa-bullhorn text-amber-400 mb-1.5 block group-hover:scale-110 transition-transform"></i>
-                            <span class="text-xs font-bold block">Announcement</span>
-                            <span class="text-[10px] text-slate-400">Notify parents</span>
-                        </button>
-
-                        <button type="button" 
-                                @click="showUploadModal = true"
-                                class="p-3 rounded-2xl bg-white/10 hover:bg-white/20 transition text-left cursor-pointer border border-white/10 group">
-                            <i class="fa-solid fa-cloud-arrow-up text-emerald-400 mb-1.5 block group-hover:scale-110 transition-transform"></i>
-                            <span class="text-xs font-bold block">Module / SLM</span>
-                            <span class="text-[10px] text-slate-400">Upload lesson</span>
                         </button>
 
                         <a href="{{ route('teacher.messages.index') }}" 

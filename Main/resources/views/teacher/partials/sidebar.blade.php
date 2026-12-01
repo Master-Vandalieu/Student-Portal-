@@ -94,10 +94,7 @@
                             <i class="fa-solid fa-users text-teal-400 text-xs"></i>
                             <span>My Students</span>
                         </a>
-                        <a href="{{ route('teacher.schedule.index') }}" class="flex items-center space-x-2 p-2 rounded-xl hover:bg-white/10 transition text-slate-200">
-                            <i class="fa-solid fa-calendar-days text-indigo-400 text-xs"></i>
-                            <span>Weekly Class Schedule</span>
-                        </a>
+
                         <form method="POST" action="{{ route('logout') }}" class="pt-1 border-t border-slate-700/60 mt-1">
                             @csrf
                             <button type="submit" class="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-red-500/20 text-red-400 transition cursor-pointer text-left">
@@ -294,51 +291,7 @@
                 </div>
             </div>
 
-            <!-- 5. CLASS SCHEDULE (Accordion) -->
-            <div class="relative group" x-data="{ openMenu: {{ $active === 'schedule' ? 'true' : 'false' }} }">
-                <div class="flex items-center rounded-xl transition duration-200 font-medium text-sm cursor-pointer {{ $active === 'schedule' ? 'bg-[#1b2b42] text-white font-bold shadow-xs border border-white/10' : 'text-slate-300 hover:text-white hover:bg-white/5' }}"
-                     :class="sidebarCollapsed ? 'justify-center p-3' : 'justify-between px-3 py-2.5'">
-                    
-                    <a href="{{ route('teacher.schedule.index') }}" class="flex items-center space-x-3.5 flex-1 min-w-0">
-                        <svg class="w-5 h-5 shrink-0 {{ $active === 'schedule' ? 'text-indigo-400' : 'text-slate-300 group-hover:text-white' }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                            <circle cx="12" cy="12" r="10"/>
-                            <polyline points="12 6 12 12 16 14"/>
-                        </svg>
-                        <span x-show="!sidebarCollapsed" class="whitespace-nowrap tracking-wide">Class Schedule</span>
-                    </a>
-
-                    <button type="button" 
-                            x-show="!sidebarCollapsed" 
-                            @click.stop="openMenu = !openMenu" 
-                            class="p-1 rounded hover:bg-white/10 transition cursor-pointer">
-                        <svg class="w-2.5 h-2.5 text-slate-400 group-hover:text-slate-200 transition-transform duration-200" 
-                             :class="openMenu ? 'rotate-180 text-white' : ''" 
-                             viewBox="0 0 10 6" fill="currentColor">
-                            <path d="M0 0l5 6 5-6z"/>
-                        </svg>
-                    </button>
-                </div>
-
-                <div x-show="!sidebarCollapsed && openMenu" 
-                     x-transition:enter="transition ease-out duration-150"
-                     x-transition:enter-start="opacity-0 -translate-y-1"
-                     x-transition:enter-end="opacity-100 translate-y-0"
-                     class="pl-11 pr-2 py-1 space-y-1 text-xs" 
-                     style="display: none;">
-                    <a href="{{ route('teacher.schedule.index') }}" class="block py-1.5 text-indigo-300 hover:text-white font-medium transition">
-                        📅 Weekly Timetable (Mon-Fri)
-                    </a>
-                    <a href="{{ route('teacher.schedule.index') }}#bell" class="block py-1.5 text-slate-300 hover:text-white transition">
-                        🔔 School Bell Schedule
-                    </a>
-                </div>
-
-                <div x-show="sidebarCollapsed" 
-                     class="opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-200 absolute left-full top-1/2 -translate-y-1/2 ml-3 bg-[#0d1624] text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xl border border-slate-700 whitespace-nowrap z-50 flex items-center">
-                    <span>Class Schedule</span>
-                    <div class="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-[#0d1624] border-l border-b border-slate-700 transform rotate-45"></div>
-                </div>
-            </div>
+    
 
             <!-- 6. ASSIGNMENTS (Accordion) -->
             <div class="relative group" x-data="{ openMenu: {{ $active === 'assignments' ? 'true' : 'false' }} }">
@@ -390,57 +343,7 @@
                 </div>
             </div>
 
-            <!-- 7. LEARNING MATERIALS (Accordion) -->
-            <div class="relative group" x-data="{ openMenu: {{ $active === 'materials' ? 'true' : 'false' }} }">
-                <div class="flex items-center rounded-xl transition duration-200 font-medium text-sm cursor-pointer {{ $active === 'materials' ? 'bg-[#1b2b42] text-white font-bold shadow-xs border border-white/10' : 'text-slate-300 hover:text-white hover:bg-white/5' }}"
-                     :class="sidebarCollapsed ? 'justify-center p-3' : 'justify-between px-3 py-2.5'">
-                    
-                    <a href="{{ route('teacher.materials.index') }}" class="flex items-center space-x-3.5 flex-1 min-w-0">
-                        <svg class="w-5 h-5 shrink-0 {{ $active === 'materials' ? 'text-emerald-400' : 'text-slate-300 group-hover:text-white' }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M4 19.5v-13A2.5 2.5 0 0 1 6.5 4H12v15H6.5A2.5 2.5 0 0 0 4 19.5z"/>
-                            <path d="M20 19.5v-13A2.5 2.5 0 0 0 17.5 4H12v15h5.5a2.5 2.5 0 0 1 2.5 2.5z"/>
-                            <path d="M6.5 8h3.5"/>
-                            <path d="M6.5 11h3.5"/>
-                            <path d="M14 8h3.5"/>
-                            <path d="M14 11h3.5"/>
-                        </svg>
-                        <span x-show="!sidebarCollapsed" class="whitespace-nowrap tracking-wide">Learning Materials</span>
-                    </a>
-
-                    <button type="button" 
-                            x-show="!sidebarCollapsed" 
-                            @click.stop="openMenu = !openMenu" 
-                            class="p-1 rounded hover:bg-white/10 transition cursor-pointer">
-                        <svg class="w-2.5 h-2.5 text-slate-400 group-hover:text-slate-200 transition-transform duration-200" 
-                             :class="openMenu ? 'rotate-180 text-white' : ''" 
-                             viewBox="0 0 10 6" fill="currentColor">
-                            <path d="M0 0l5 6 5-6z"/>
-                        </svg>
-                    </button>
-                </div>
-
-                <div x-show="!sidebarCollapsed && openMenu" 
-                     x-transition:enter="transition ease-out duration-150"
-                     x-transition:enter-start="opacity-0 -translate-y-1"
-                     x-transition:enter-end="opacity-100 translate-y-0"
-                     class="pl-11 pr-2 py-1 space-y-1 text-xs" 
-                     style="display: none;">
-                    <a href="{{ route('teacher.materials.index') }}" class="block py-1.5 text-slate-300 hover:text-white transition">
-                        📚 Uploaded Modules & SLMs
-                    </a>
-                    <button type="button" @click="showUploadModal = true" class="block py-1.5 text-emerald-300 hover:text-white transition text-left w-full cursor-pointer font-medium">
-                        ☁️ Upload New Material
-                    </button>
-                </div>
-
-                <div x-show="sidebarCollapsed" 
-                     class="opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-200 absolute left-full top-1/2 -translate-y-1/2 ml-3 bg-[#0d1624] text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xl border border-slate-700 whitespace-nowrap z-50 flex items-center">
-                    <span>Learning Materials</span>
-                    <div class="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-[#0d1624] border-l border-b border-slate-700 transform rotate-45"></div>
-                </div>
-            </div>
-
-            <!-- 8. GRADING (Accordion) -->
+            <!-- 7. GRADING (Accordion) -->
             <div class="relative group" x-data="{ openMenu: {{ $active === 'grades' ? 'true' : 'false' }} }">
                 <div class="flex items-center rounded-xl transition duration-200 font-medium text-sm cursor-pointer {{ $active === 'grades' ? 'bg-[#1b2b42] text-white font-bold shadow-xs border border-white/10' : 'text-slate-300 hover:text-white hover:bg-white/5' }}"
                      :class="sidebarCollapsed ? 'justify-center p-3' : 'justify-between px-3 py-2.5'">
@@ -505,7 +408,13 @@
                         <span x-show="!sidebarCollapsed" class="whitespace-nowrap tracking-wide">Messages</span>
                     </div>
 
-                    <span x-show="!sidebarCollapsed" class="text-[10px] bg-sky-500/20 text-sky-300 border border-sky-400/30 px-1.5 py-0.5 rounded-full font-bold">3</span>
+                    @php($unreadMessages = $unreadMessages ?? 0)
+                    <span x-show="!sidebarCollapsed"
+                          data-teacher-unread-badge
+                          @class([
+                              'text-[10px] bg-sky-500/20 text-sky-300 border border-sky-400/30 px-1.5 py-0.5 rounded-full font-bold',
+                              'hidden' => $unreadMessages === 0,
+                          ])>{{ $unreadMessages > 99 ? '99+' : $unreadMessages }}</span>
                 </a>
 
                 <div x-show="sidebarCollapsed"

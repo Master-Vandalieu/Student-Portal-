@@ -15,6 +15,18 @@ class TeacherMessage extends Model
     'is_read',
     ];
 
+    /**
+     * Count unread messages sent by students to the given teacher.
+     */
+    public static function unreadCountForTeacher(int $teacherId): int
+    {
+        return static::query()
+            ->where('teacher_id', $teacherId)
+            ->where('sender', 'student')
+            ->where('is_read', false)
+            ->count();
+    }
+
     public function studentUser()
     {
         return $this->belongsTo(User::class, 'student_user_id');

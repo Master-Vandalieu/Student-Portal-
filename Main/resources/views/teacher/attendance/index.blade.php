@@ -59,7 +59,7 @@
              expandedHistoryDate: null,
              attendance: {
                  @foreach($students as $st)
-                     '{{ $st->id }}': '{{ $attendanceRecords[$st->id]->status ?? 'present' }}',
+                     '{{ $st->id }}': '{{ $attendanceRecords[$st->id]->status ?? '' }}',
                  @endforeach
              },
              markAll(status) {
@@ -82,6 +82,12 @@
              get countExcused() {
                  return Object.values(this.attendance).filter(s => s === 'excused').length;
              },
+             get allMarked() {
+    return Object.values(this.attendance).length > 0 &&
+        Object.values(this.attendance).every(status =>
+            ['present', 'late', 'absent', 'excused'].includes(status)
+        );
+},
              syncFromHash() {
                  if (window.location.hash === '#history') {
                      this.tab = 'history';
@@ -237,8 +243,10 @@
                                 class="px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold transition border border-emerald-200 cursor-pointer">
                             Mark All Present
                         </button>
-                        <button type="submit" 
-                                class="px-5 py-2 rounded-xl bg-[#172554] hover:bg-[#1e3a8a] text-white text-xs font-bold shadow-md transition flex items-center space-x-1.5 cursor-pointer">
+                       <button type="submit"
+        :disabled="!allMarked"
+        :class="!allMarked ? 'opacity-50 cursor-not-allowed' : 'hover:bg-[#1e3a8a] cursor-pointer'"
+        class="px-5 py-2 rounded-xl bg-[#172554] text-white text-xs font-bold shadow-md transition flex items-center space-x-1.5">
                             <i class="fa-solid fa-floppy-disk"></i>
                             <span>Save Attendance</span>
                         </button>
@@ -272,7 +280,14 @@
                                     <td class="py-3.5 px-4 font-mono text-slate-500">{{ $student->lrn }}</td>
                                     <td class="py-3.5 px-4">{{ $student->gender ?? '—' }}</td>
                                     <td class="py-3.5 px-4">
-                                        <input type="hidden" name="attendance[{{ $student->id }}]" :value="attendance['{{ $student->id }}']">
+                                        <input
+    <input
+    type="hidden"
+    name="attendance[{{ $student->id }}]"
+    :value="attendance['{{ $student->id }}']"
+    :disabled="!attendance['{{ $student->id }}']"
+>
+>
                                         <div class="flex items-center justify-center space-x-1.5">
                                             
                                             <!-- Present -->
@@ -326,11 +341,13 @@
                     <span class="text-xs text-slate-500">
                         Changes will be saved to DepEd attendance records for S.Y. 2026-2027.
                     </span>
-                    <button type="submit" 
-                            class="px-6 py-2.5 rounded-xl bg-[#172554] hover:bg-[#1e3a8a] text-white text-xs font-bold shadow-md transition flex items-center space-x-1.5 cursor-pointer">
-                        <i class="fa-solid fa-floppy-disk"></i>
-                        <span>Save Daily Attendance</span>
-                    </button>
+                    <button type="submit"
+        :disabled="!allMarked"
+        :class="!allMarked ? 'opacity-50 cursor-not-allowed' : 'hover:bg-[#1e3a8a] cursor-pointer'"
+        class="px-6 py-2.5 rounded-xl bg-[#172554] text-white text-xs font-bold shadow-md transition flex items-center space-x-1.5">
+    <i class="fa-solid fa-floppy-disk"></i>
+    <span>Save Daily Attendance</span>
+</button>
                 </div>
             </form>
         </div>
