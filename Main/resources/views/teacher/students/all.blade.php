@@ -70,7 +70,7 @@
                 </button>
 
                 <button type="button"
-                        @click="showMessageModal = true"
+                        @click="$dispatch('open-message', { lrn: '', students: studentRecipients })"
                         class="px-4 py-2.5 rounded-xl bg-[#00adef] hover:bg-[#009fdc] text-white text-xs font-bold shadow-xs transition cursor-pointer">
                     <i class="fa-solid fa-paper-plane mr-1 text-[11px]"></i> Message Student
                 </button>
@@ -306,7 +306,7 @@
                         <button @click="showStudentDetailModal = false" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 transition cursor-pointer">
                             Close
                         </button>
-                        <button @click="showStudentDetailModal = false; showMessageModal = true" class="px-4 py-2 rounded-xl bg-[#00adef] text-white text-xs font-bold hover:bg-[#009fdc] transition cursor-pointer">
+                        <button @click="showStudentDetailModal = false; $dispatch('open-message', { lrn: activeModalStudent ? activeModalStudent.lrn : '', students: studentRecipients })" class="px-4 py-2 rounded-xl bg-[#00adef] text-white text-xs font-bold hover:bg-[#009fdc] transition cursor-pointer">
                             Send Message
                         </button>
                     </div>

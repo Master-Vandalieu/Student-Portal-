@@ -245,6 +245,44 @@ Route::middleware(['auth:teacher'])
 
         })->name('messages.send');
 
+                // Mark incoming student messages as read
+        Route::post('/messages/{studentUserId}/read', function ($studentUserId) {
+
+            $teacher = auth('teacher')->user();
+
+            abort_unless($teacher, 403);
+
+            $studentUser = \App\Models\User::query()
+                ->whereKey($studentUserId)
+                ->where('role', 'student')
+                ->whereNotNull('lrn')
+                ->firstOrFail();
+
+            $studentRecord = \App\Models\Student::query()
+                ->with('schoolClass')
+                ->where('lrn', $studentUser->lrn)
+                ->firstOrFail();
+
+            abort_unless(
+                $studentRecord->schoolClass &&
+                (int) $studentRecord->schoolClass->teacher_id === (int) $teacher->id,
+                403,
+                'You are not authorized to access this conversation.'
+            );
+
+            \App\Models\TeacherMessage::query()
+                ->where('teacher_id', $teacher->id)
+                ->where('student_user_id', $studentUser->id)
+                ->where('sender', 'student')
+                ->where('is_read', false)
+                ->update(['is_read' => true]);
+
+            return response()->json([
+                'status' => 'read',
+            ]);
+
+        })->name('messages.read');
+
         // Class Settings
         Route::get('/class-settings', [ClassSettingsController::class, 'index'])
             ->name('class-settings');

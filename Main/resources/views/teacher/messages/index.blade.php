@@ -100,6 +100,19 @@
              threads: @js($threadsData),
              activeThreadId: {{ $threadsData[0]['id'] ?? 'null' }},
              replyText: '',
+             init() {
+                 // The first conversation is shown by default, so mark it as read.
+                 if (this.activeThread) {
+                     this.openThread(this.activeThread);
+                 }
+             },
+             syncUnreadBadge() {
+                 const total = this.threads.reduce((sum, t) => sum + (Number(t.unread) || 0), 0);
+                 document.querySelectorAll('[data-teacher-unread-badge]').forEach(el => {
+                     el.textContent = total > 99 ? '99+' : String(total);
+                     el.classList.toggle('hidden', total === 0);
+                 });
+             },
              get filteredThreads() {
                  if (!this.searchQuery.trim()) return this.threads;
                  const q = this.searchQuery.toLowerCase();
@@ -108,6 +121,32 @@
              get activeThread() {
                  return this.threads.find(t => t.id === this.activeThreadId) || this.threads[0] || null;
              },
+
+             async openThread(thread) {
+    this.activeThreadId = thread.id;
+
+    if (!thread.unread || thread.unread <= 0) return;
+
+    const token = document.head.querySelector('meta[name=csrf-token]')?.content || '{{ csrf_token() }}';
+
+    const url = '{{ route('teacher.messages.read', ['studentUserId' => '__ID__']) }}'
+        .replace('__ID__', thread.id);
+
+    const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': token
+        }
+    });
+
+    if (res.ok) {
+        thread.unread = 0;
+        this.syncUnreadBadge();
+    }
+},
+
+
              async sendMessage() {
                  if (!this.replyText.trim() || !this.activeThread) return;
                  const text = this.replyText;
@@ -146,8 +185,7 @@
          }">
 
         <!-- Two-Column Messenger Container -->
-        <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden flex flex-col md:flex-row h-[720px]">
-            
+     <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden flex flex-col md:flex-row h-[calc(100vh-220px)] min-h-[520px]">
             <!-- Left Pane: Conversations List -->
             <div class="w-full md:w-80 border-r border-slate-200/80 flex flex-col bg-slate-50/50 shrink-0">
                 
@@ -171,8 +209,7 @@
                     </template>
 
                     <template x-for="thread in filteredThreads" :key="thread.id">
-                        <div @click="activeThreadId = thread.id; thread.unread = 0"
-                             :class="activeThreadId === thread.id ? 'bg-sky-50/80 border-l-4 border-sky-500' : 'hover:bg-slate-100/70 border-l-4 border-transparent'"
+<div @click="openThread(thread)"                             :class="activeThreadId === thread.id ? 'bg-sky-50/80 border-l-4 border-sky-500' : 'hover:bg-slate-100/70 border-l-4 border-transparent'"
                              class="p-4 transition cursor-pointer flex items-start space-x-3">
                             
                             <div class="relative shrink-0">
@@ -200,8 +237,7 @@
             </div>
 
             <!-- Right Pane: Active Chat Conversation -->
-            <div class="flex-1 flex flex-col bg-white">
-                
+        <div class="flex-1 min-h-0 flex flex-col bg-white overflow-hidden">
                 <!-- Empty state when no students exist -->
                 <template x-if="!activeThread">
                     <div class="h-full flex flex-col items-center justify-center text-center text-slate-400 p-6">
@@ -225,8 +261,7 @@
                 </div>
 
                 <!-- Chat History Messages Scroll Box -->
-                <div x-show="activeThread" id="chat-scroll-box" class="flex-1 p-6 overflow-y-auto space-y-4 custom-scrollbar bg-slate-50/30">
-                    <template x-if="activeThread && activeThread.messages.length === 0">
+<div x-show="activeThread" id="chat-scroll-box" class="flex-1 min-h-0 p-6 overflow-y-auto space-y-4 custom-scrollbar bg-slate-50/30">                    <template x-if="activeThread && activeThread.messages.length === 0">
                         <div class="h-full flex flex-col items-center justify-center text-center text-slate-400 text-xs">
                             <i class="fa-regular fa-comments text-3xl mb-2 text-slate-300"></i>
                             <p class="font-semibold text-slate-600">No messages yet</p>
@@ -237,8 +272,7 @@
                     <template x-for="(msg, idx) in (activeThread ? activeThread.messages : [])" :key="idx">
                         <div class="flex" :class="msg.sender === 'teacher' ? 'justify-end' : 'justify-start'">
                             <div class="max-w-md rounded-2xl p-4 text-xs font-medium space-y-1 shadow-2xs"
-                                 :class="msg.sender === 'teacher' ? 'bg-[#172554] text-white rounded-br-none' : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-none'">
-                                <p class="leading-relaxed" x-text="msg.text"></p>
+:class="msg.sender === 'teacher' ? 'bg-[#172554] text-white rounded-br-none' : 'bg-pink-100 text-pink-900 border border-pink-200 rounded-bl-none'"                                <p class="leading-relaxed" x-text="msg.text"></p>
                                 <p class="text-[10px] text-right"
                                    :class="msg.sender === 'teacher' ? 'text-sky-200' : 'text-slate-400'"
                                    x-text="msg.time">
@@ -249,8 +283,7 @@
                 </div>
 
                 <!-- Chat Input Footer -->
-                <div x-show="activeThread" class="p-4 border-t border-slate-200/80 bg-white space-y-2">
-                    <!-- Quick Reply Chips -->
+<div x-show="activeThread" class="shrink-0 p-4 border-t border-slate-200/80 bg-white space-y-2">                    <!-- Quick Reply Chips -->
                     <div class="flex items-center space-x-1.5 overflow-x-auto pb-1 text-[11px]">
                         <button type="button" 
                                 @click="replyText = 'Good day! Yes, that is noted. Thank you for the update.'"

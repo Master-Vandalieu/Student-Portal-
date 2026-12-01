@@ -167,7 +167,9 @@
                     <a href="{{ route('teacher.messages.index') }}" 
                        class="relative p-2 rounded-xl bg-white/10 text-slate-300 hover:text-white transition">
                         <i class="fa-solid fa-bell text-sm"></i>
-                        <span class="absolute top-1 right-1 w-2 h-2 rounded-full bg-red-500"></span>
+                        @if (($unreadMessages ?? 0) > 0)
+                            <span class="absolute top-1 right-1 w-2 h-2 rounded-full bg-red-500"></span>
+                        @endif
                     </a>
                 </div>
             </div>

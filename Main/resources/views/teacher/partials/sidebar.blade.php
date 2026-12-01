@@ -408,7 +408,13 @@
                         <span x-show="!sidebarCollapsed" class="whitespace-nowrap tracking-wide">Messages</span>
                     </div>
 
-                    <span x-show="!sidebarCollapsed" class="text-[10px] bg-sky-500/20 text-sky-300 border border-sky-400/30 px-1.5 py-0.5 rounded-full font-bold">3</span>
+                    @php($unreadMessages = $unreadMessages ?? 0)
+                    <span x-show="!sidebarCollapsed"
+                          data-teacher-unread-badge
+                          @class([
+                              'text-[10px] bg-sky-500/20 text-sky-300 border border-sky-400/30 px-1.5 py-0.5 rounded-full font-bold',
+                              'hidden' => $unreadMessages === 0,
+                          ])>{{ $unreadMessages > 99 ? '99+' : $unreadMessages }}</span>
                 </a>
 
                 <div x-show="sidebarCollapsed"

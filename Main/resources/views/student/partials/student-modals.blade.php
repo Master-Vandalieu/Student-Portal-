@@ -64,11 +64,15 @@
          isSending: false,
          pollTimer: null,
          scrollToBottom() {
-             this.$nextTick(() => {
-                 const box = this.$refs.chatScrollBox;
-                 if (box) box.scrollTop = box.scrollHeight;
-             });
-         },
+    this.$nextTick(() => {
+        requestAnimationFrame(() => {
+            const box = this.$refs.chatScrollBox;
+            if (box) {
+                box.scrollTop = box.scrollHeight;
+            }
+        });
+    });
+},
          async refreshThread() {
              try {
                  const res = await fetch('{{ route('student.messages.thread') }}', {
