@@ -1,5 +1,12 @@
 @props(['active' => 'dashboard'])
 
+@php
+    $authTeacher = auth('teacher')->user();
+    $sidebarAdvisoryLabel = $authTeacher
+        ? ($authTeacher->classes()->orderBy('grade_level')->orderBy('section')->pluck('class_name')->implode(', ') ?: 'No section assigned')
+        : 'Unassigned';
+@endphp
+
 <!-- Teacher Navigation Sidebar Component -->
 <aside class="relative flex flex-col justify-between shrink-0 transition-all duration-300 ease-in-out z-40 select-none h-screen max-h-screen overflow-hidden"
        :class="sidebarCollapsed ? 'w-[74px]' : 'w-64'"
@@ -49,7 +56,7 @@
                         <div class="text-left">
                             <span class="text-sm font-bold tracking-wide block leading-tight">Teacher</span>
                             <span class="text-[10px] text-sky-100 font-medium block opacity-90 truncate max-w-[110px]">
-                                {{ Auth::guard('teacher')->user()->first_name ?? 'Faculty' }} {{ Auth::guard('teacher')->user()->last_name ?? 'Member' }}
+                                {{ $authTeacher->first_name ?? 'Faculty' }} {{ $authTeacher->last_name ?? 'Member' }}
                             </span>
                         </div>
                     </div>
@@ -75,13 +82,13 @@
                     
                     <div class="pb-2 border-b border-slate-700/60 mb-2">
                         <p class="font-bold text-white text-sm">
-                            {{ Auth::guard('teacher')->user()->first_name ?? 'Teacher' }} {{ Auth::guard('teacher')->user()->last_name ?? '' }}
+                            {{ $authTeacher->first_name ?? 'Teacher' }} {{ $authTeacher->last_name ?? '' }}
                         </p>
                         <p class="text-[11px] text-slate-400 font-mono">
-                            ID: {{ Auth::guard('teacher')->user()->employee_id ?? 'T-2026-001' }}
+                            ID: {{ $authTeacher->employee_id ?? 'T-2026-001' }}
                         </p>
                         <span class="inline-block mt-1 px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 font-bold text-[10px]">
-                            Advisory: Grade 4 - Diamond
+                            Advisory: {{ $sidebarAdvisoryLabel }}
                         </span>
                     </div>
 
@@ -290,8 +297,6 @@
                     <div class="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-[#0d1624] border-l border-b border-slate-700 transform rotate-45"></div>
                 </div>
             </div>
-
-    
 
             <!-- 6. ASSIGNMENTS (Accordion) -->
             <div class="relative group" x-data="{ openMenu: {{ $active === 'assignments' ? 'true' : 'false' }} }">

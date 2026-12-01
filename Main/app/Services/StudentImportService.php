@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\SchoolClass;
 use App\Models\Student;
+use App\Models\Teacher;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\UploadedFile;
@@ -67,6 +68,37 @@ class StudentImportService
             'address',
             'home address',
             'residential address',
+        ],
+        'grade_level' => [
+            'grade level',
+            'grade',
+            'year level',
+        ],
+        'section' => [
+            'section',
+            'class',
+            'class name',
+            'section name',
+        ],
+        'teacher_name' => [
+            'teacher',
+            'adviser',
+            'teacher name',
+            'class adviser',
+        ],
+        'teacher_employee_id' => [
+            'teacher id',
+            'employee id',
+            'adviser id',
+            'teacher employee id',
+        ],
+        'school_year' => [
+            'school year',
+            'sy',
+        ],
+        'room' => [
+            'room',
+            'classroom',
         ],
     ];
 
@@ -133,6 +165,26 @@ class StudentImportService
             $gender = trim((string) ($row['gender'] ?? ''));
             $dateOfBirth = trim((string) ($row['date_of_birth'] ?? ''));
             $address = trim((string) ($row['address'] ?? ''));
+            $gradeLevel = trim((string) ($row['grade_level'] ?? ''));
+            $section = trim((string) ($row['section'] ?? ''));
+            $teacherName = trim((string) ($row['teacher_name'] ?? ''));
+            $teacherEmployeeId = trim((string) ($row['teacher_employee_id'] ?? ''));
+            $schoolYear = trim((string) ($row['school_year'] ?? '')) ?: '2026-2027';
+            $room = trim((string) ($row['room'] ?? ''));
+
+            $classId = (int) ($row['class_id'] ?? $defaultClassId ?? 0);
+
+            // Auto-match an existing section if Grade Level & Section are provided in the CSV
+            if ($gradeLevel !== '' && $section !== '') {
+                $matchedClass = $classes->first(function ($c) use ($gradeLevel, $section) {
+                    return strcasecmp(trim((string) $c->grade_level), $gradeLevel) === 0
+                        && strcasecmp(trim((string) $c->section), $section) === 0;
+                });
+
+                if ($matchedClass) {
+                    $classId = (int) $matchedClass->id;
+                }
+            }
 
             $data = [
                 'row_number' => (int) ($row['row_number'] ?? ($index + 2)),
@@ -143,7 +195,13 @@ class StudentImportService
                 'gender' => $gender,
                 'date_of_birth' => $dateOfBirth,
                 'address' => $address,
-                'class_id' => (int) ($row['class_id'] ?? $defaultClassId ?? 0),
+                'grade_level' => $gradeLevel,
+                'section' => $section,
+                'teacher_name' => $teacherName,
+                'teacher_employee_id' => $teacherEmployeeId,
+                'school_year' => $schoolYear,
+                'room' => $room,
+                'class_id' => $classId,
             ];
 
             $errors = [];
@@ -198,7 +256,7 @@ class StudentImportService
                 $parsedDate = $this->parseDate($dateOfBirth);
 
                 if ($parsedDate === null) {
-                    $errors['date_of_birth'] = 'Birth date is not valid. Use YYYY-MM-DD (example: 2015-06-12).';
+                    $errors['date_of_birth'] = 'Birth date is not valid. Use YYYY-MM-DD (example: 2018-06-12).';
                 } elseif ($parsedDate->isFuture()) {
                     $errors['date_of_birth'] = 'Birth date cannot be in the future.';
                 } else {
@@ -211,9 +269,10 @@ class StudentImportService
                 $errors['address'] = 'Address must not exceed 500 characters.';
             }
 
-            // Grade level & section assignment ------------------------------
-            if ($data['class_id'] <= 0 || ! $classes->has($data['class_id'])) {
-                $errors['class_id'] = 'Select a valid grade level and section.';
+            // Grade level & section validation (either existing class_id OR Grade Level + Section columns)
+            $hasCsvSection = ($gradeLevel !== '' && $section !== '');
+            if (! $hasCsvSection && ($data['class_id'] <= 0 || ! $classes->has($data['class_id']))) {
+                $errors['class_id'] = 'Provide Grade Level and Section in the CSV or select a section.';
             }
 
             $validated[] = [
@@ -227,8 +286,7 @@ class StudentImportService
     }
 
     /**
-     * Enroll all valid rows in a single transaction. The teacher is assigned
-     * automatically through the selected section.
+     * Auto-create Teachers, Sections, Students, and Student Portal Accounts in one transaction.
      *
      * @param  array<int, array{row_number: int, data: array<string, mixed>, errors: array<string, string>}>  $rows
      */
@@ -243,16 +301,44 @@ class StudentImportService
                 }
 
                 $data = $row['data'];
+                $classId = (int) ($data['class_id'] ?? 0);
+
+                // Resolve or auto-create Teacher + SchoolClass if Grade Level & Section are in the CSV
+                if ($data['grade_level'] !== '' && $data['section'] !== '') {
+                    $teacherId = $this->resolveOrCreateTeacher(
+                        $data['teacher_employee_id'] ?? '',
+                        $data['teacher_name'] ?? '',
+                        $data['grade_level'],
+                        $data['section']
+                    );
+
+                    $schoolClass = SchoolClass::whereRaw('LOWER(grade_level) = ?', [strtolower($data['grade_level'])])
+                        ->whereRaw('LOWER(section) = ?', [strtolower($data['section'])])
+                        ->first();
+
+                    if (! $schoolClass) {
+                        $schoolClass = SchoolClass::create([
+                            'teacher_id' => $teacherId,
+                            'class_name' => $data['grade_level'].' - '.$data['section'],
+                            'grade_level' => $data['grade_level'],
+                            'section' => $data['section'],
+                            'school_year' => $data['school_year'] ?: '2026-2027',
+                            'room' => $data['room'] !== '' ? $data['room'] : null,
+                        ]);
+                    }
+
+                    $classId = $schoolClass->id;
+                }
 
                 $student = Student::create([
                     'lrn' => $data['lrn'],
                     'first_name' => $data['first_name'],
                     'middle_name' => $data['middle_name'] !== '' ? $data['middle_name'] : null,
                     'last_name' => $data['last_name'],
-                    'gender' => $data['gender'] !== '' ? $data['gender'] : null,
+                    'gender' => $data['gender'] !== '' ? $data['gender'] : 'Male',
                     'date_of_birth' => $data['date_of_birth'] !== '' ? $data['date_of_birth'] : null,
                     'address' => $data['address'] !== '' ? $data['address'] : null,
-                    'class_id' => $data['class_id'],
+                    'class_id' => $classId,
                 ]);
 
                 $this->createPortalAccount($student);
@@ -261,6 +347,48 @@ class StudentImportService
 
             return $imported;
         });
+    }
+
+    /**
+     * Find an existing teacher or auto-create one with default password equal to their Employee ID.
+     */
+    private function resolveOrCreateTeacher(string $employeeId, string $teacherName, string $gradeLevel, string $section): int
+    {
+        if ($employeeId !== '') {
+            $existing = Teacher::where('employee_id', $employeeId)->first();
+            if ($existing) {
+                return $existing->id;
+            }
+        }
+
+        if ($teacherName !== '') {
+            $existingByName = Teacher::whereRaw("CONCAT(first_name, ' ', last_name) = ?", [$teacherName])->first();
+            if ($existingByName) {
+                return $existingByName->id;
+            }
+        }
+
+        $fallbackId = $employeeId !== ''
+            ? $employeeId
+            : 'TCH-'.strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $gradeLevel.$section));
+
+        $existingByFallback = Teacher::where('employee_id', $fallbackId)->first();
+        if ($existingByFallback) {
+            return $existingByFallback->id;
+        }
+
+        $parts = preg_split('/\s+/', trim($teacherName ?: "Adviser {$section}")) ?: ['Teacher', 'Adviser'];
+        $firstName = array_shift($parts) ?: 'Teacher';
+        $lastName = implode(' ', $parts) ?: 'Adviser';
+
+        $teacher = Teacher::create([
+            'employee_id' => $fallbackId,
+            'first_name' => $firstName,
+            'last_name' => $lastName,
+            'password' => Hash::make($fallbackId),
+        ]);
+
+        return $teacher->id;
     }
 
     /**
@@ -274,13 +402,15 @@ class StudentImportService
             .$student->last_name
         );
 
-        return User::create([
-            'lrn' => $student->lrn,
-            'name' => $fullName,
-            'email' => $student->lrn.'@student.ginatilan.edu.ph',
-            'role' => 'student',
-            'password' => Hash::make($student->lrn),
-        ]);
+        return User::updateOrCreate(
+            ['lrn' => $student->lrn],
+            [
+                'name' => $fullName,
+                'email' => $student->lrn.'@student.ginatilan.edu.ph',
+                'role' => 'student',
+                'password' => Hash::make($student->lrn),
+            ]
+        );
     }
 
     /**
@@ -446,9 +576,6 @@ class StudentImportService
         return $strings;
     }
 
-    /**
-     * Convert an Excel cell reference such as "AB12" to a zero-based column index.
-     */
     private function columnIndex(string $reference): int
     {
         $letters = (string) preg_replace('/\d+/', '', $reference);
@@ -484,7 +611,7 @@ class StudentImportService
 
         if ($headerIndex === null) {
             throw new RuntimeException(
-                'Could not find the header row. Include columns for LRN, First Name, and Last Name (or a Student Name column).'
+                'Could not find the header row. Include columns for LRN, First Name, and Last Name.'
             );
         }
 
@@ -569,9 +696,6 @@ class StudentImportService
         return trim($heading);
     }
 
-    /**
-     * @param  array<int, string>  $row
-     */
     private function isEmptyRow(array $row): bool
     {
         foreach ($row as $value) {

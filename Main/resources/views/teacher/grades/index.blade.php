@@ -1,318 +1,293 @@
-<x-teacher-layout active="grades" title="Grades & Reports">
+<x-teacher-layout active="grades" title="DepEd Three-Term Grades & SF9">
+    @php
+        $termLabels = [
+            '1st' => 'Term 1 (Unang Termino)',
+            '2nd' => 'Term 2 (Ikalawang Termino)',
+            '3rd' => 'Term 3 (Ikatlong Termino)',
+        ];
+    @endphp
 
-    <!-- Top Navigation Header -->
-    <header class="bg-white border-b border-slate-200/80 sticky top-0 z-20 px-6 py-4">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 max-w-7xl mx-auto">
-            <div class="flex items-center space-x-3">
-                <div class="w-10 h-10 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center border border-teal-100 shadow-xs">
-                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                        <circle cx="13" cy="13" r="7.5"/>
-                        <path d="m10 13 2 2 4-4"/>
-                        <circle cx="6" cy="6" r="3.2"/>
-                        <path d="m4.8 6h2.4"/>
-                        <path d="m6 4.8v2.4"/>
-                    </svg>
-                </div>
-                <div>
-                    <h1 class="text-xl font-extrabold text-slate-900 tracking-tight">
-                        Grades & DepEd Reports Center
-                    </h1>
-                    <p class="text-xs font-semibold text-slate-500">
-                        Download Excel grading sheet, upload quarterly grades, and sync student report cards
-                    </p>
-                </div>
+    <header class="bg-white border-b border-slate-200 px-6 py-4 sticky top-0 z-20">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+                <h1 class="text-xl font-extrabold text-slate-900">DepEd Three-Term Grading &amp; SF9</h1>
+                <p class="text-xs font-semibold text-slate-500">
+                    School Year {{ $schoolYear }} &bull; {{ $selectedClass?->class_name ?? 'No Section Assigned' }}
+                    @if($isGrade1)
+                        <span class="ml-2 px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 font-bold text-[10px]">
+                            Grade 1 Descriptive &amp; Competency Format
+                        </span>
+                    @else
+                        <span class="ml-2 px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 font-bold text-[10px]">
+                            {{ count($subjects) }} DepEd SF9 Learning Areas
+                        </span>
+                    @endif
+                </p>
             </div>
 
-            <!-- Download Excel Template Button -->
             @if($selectedClassId)
-                <div class="flex items-center space-x-2">
+                <div class="flex flex-wrap items-center gap-2">
                     <a href="{{ route('teacher.grades.template', ['class_id' => $selectedClassId, 'quarter' => $selectedQuarter]) }}"
-                       class="px-4 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition shadow-2xs flex items-center space-x-1.5">
-                        <i class="fa-solid fa-file-excel text-emerald-600 text-sm"></i>
-                        <span>Download Excel Template ({{ $selectedQuarter }} Qtr)</span>
+                       class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-2xs transition">
+                        <span>↓</span> Download DepEd SF9 Template
                     </a>
                 </div>
             @endif
         </div>
     </header>
 
-    <div class="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6"
-         x-data="{
-             showForm138Modal: false,
-             cardStudent: null,
-             fileName: '',
-             openReportCard(st) {
-                 this.cardStudent = st;
-                 this.showForm138Modal = true;
-             }
-         }">
+    <main class="max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
 
         @if(session('success'))
-            <div class="rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3.5 text-xs font-bold text-emerald-800 flex items-center space-x-2">
-                <i class="fa-solid fa-circle-check text-emerald-600"></i>
-                <span>{{ session('success') }}</span>
+            <div class="rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-xs font-bold text-emerald-800">
+                {{ session('success') }}
             </div>
         @endif
 
         @if($errors->any())
-            <div class="rounded-2xl border border-red-200 bg-red-50 px-5 py-3.5 text-xs text-red-700 space-y-1">
-                <p class="font-bold">Upload error:</p>
-                <ul class="list-disc list-inside">
-                    @foreach($errors->all() as $error)
-                        <li>{{ $error }}</li>
-                    @endforeach
-                </ul>
+            <div class="rounded-2xl border border-red-200 bg-red-50 px-5 py-3 text-xs text-red-700 space-y-1">
+                @foreach($errors->all() as $error)
+                    <p>• {{ $error }}</p>
+                @endforeach
             </div>
         @endif
 
-        <!-- Filter Bar (Class Section & 1st-3rd Quarter Only) -->
-        <div class="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-xs">
-            <form method="GET" action="{{ route('teacher.grades.index') }}" class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                
-                <!-- Class Section Selector -->
+        <!-- Section & Term Selector + Excel/CSV Upload -->
+        <div class="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-xs flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <form method="GET" action="{{ route('teacher.grades.index') }}" class="flex flex-wrap items-end gap-3">
                 <div>
-                    <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Class Section</label>
-                    <select name="class_id" onchange="this.form.submit()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-white shadow-2xs focus:outline-none focus:ring-2 focus:ring-teal-500">
-                        @forelse($classes as $c)
-                            <option value="{{ $c->id }}" {{ $selectedClassId == $c->id ? 'selected' : '' }}>
-                                {{ $c->class_name }}
+                    <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Class Section</label>
+                    <select name="class_id" onchange="this.form.submit()" class="px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800">
+                        @forelse($classes as $cls)
+                            <option value="{{ $cls->id }}" @selected($selectedClassId == $cls->id)>
+                                {{ $cls->class_name }}
                             </option>
                         @empty
-                            <option value="">No assigned sections</option>
+                            <option value="">No sections assigned</option>
                         @endforelse
                     </select>
                 </div>
 
-                <!-- Quarter Tabs (1st, 2nd, 3rd Quarter only) -->
                 <div>
-                    <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Grading Quarter</label>
-                    <div class="flex items-center space-x-1 bg-slate-100 p-1 rounded-2xl">
-                        @foreach(['1st', '2nd', '3rd'] as $q)
-                            <a href="{{ route('teacher.grades.index', ['class_id' => $selectedClassId, 'quarter' => $q]) }}"
-                               class="px-4 py-1.5 rounded-xl text-xs font-bold transition {{ $selectedQuarter === $q ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800' }}">
-                                {{ $q }} Quarter
+                    <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Academic Term</label>
+                    <div class="inline-flex rounded-xl bg-slate-100 p-1">
+                        @foreach($termLabels as $qKey => $qLabel)
+                            <a href="{{ route('teacher.grades.index', ['class_id' => $selectedClassId, 'quarter' => $qKey]) }}"
+                               class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition {{ $selectedQuarter === $qKey ? 'bg-white text-sky-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900' }}">
+                                {{ explode(' ', $qLabel)[0] . ' ' . explode(' ', $qLabel)[1] }}
                             </a>
                         @endforeach
                     </div>
                 </div>
-
             </form>
-        </div>
 
-        <!-- Excel Grade Upload Card -->
-        @if($selectedClassId)
-            <div class="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs">
-                <form method="POST"
-                      action="{{ route('teacher.grades.upload') }}"
-                      enctype="multipart/form-data"
-                      class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            @if($selectedClassId)
+                <form method="POST" action="{{ route('teacher.grades.upload') }}" enctype="multipart/form-data" class="flex flex-wrap items-end gap-2">
                     @csrf
                     <input type="hidden" name="class_id" value="{{ $selectedClassId }}">
                     <input type="hidden" name="quarter" value="{{ $selectedQuarter }}">
-
-                    <div class="space-y-1">
-                        <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-extrabold uppercase tracking-wider">
-                            <i class="fa-solid fa-file-arrow-up"></i>
-                            <span>Excel Grade Upload</span>
-                        </div>
-                        <h3 class="text-base font-extrabold text-slate-900">
-                            Upload {{ $selectedClass->class_name }} — {{ $selectedQuarter }} Quarter Excel Grades
-                        </h3>
-                        <p class="text-xs text-slate-500">
-                            1. Download the Excel template &rarr; 2. Encode student grades per subject &rarr; 3. Upload (.xlsx or .csv) to publish to student report cards.
-                        </p>
+                    <div>
+                        <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Import Excel / CSV Sheet</label>
+                        <input type="file" name="grades_file" accept=".csv,.xlsx,.xls" required
+                               class="text-xs text-slate-600 file:mr-2 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100">
                     </div>
-
-                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-                        <label class="px-4 py-2.5 rounded-xl border-2 border-dashed border-slate-300 hover:border-teal-500 bg-slate-50 hover:bg-teal-50/40 text-xs font-bold text-slate-700 cursor-pointer transition flex items-center justify-center gap-2">
-                            <i class="fa-solid fa-paperclip text-teal-600"></i>
-                            <span x-text="fileName ? fileName : 'Choose Excel File (.xlsx / .csv)'"></span>
-                            <input type="file"
-                                   name="grades_file"
-                                   accept=".xlsx,.xls,.csv"
-                                   required
-                                   @change="fileName = $event.target.files[0]?.name || ''"
-                                   class="hidden">
-                        </label>
-
-                        <button type="submit"
-                                class="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-md shadow-teal-600/20 transition cursor-pointer flex items-center justify-center gap-2">
-                            <i class="fa-solid fa-cloud-arrow-up"></i>
-                            <span>Upload & Publish Grades</span>
-                        </button>
-                    </div>
+                    <button type="submit" class="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-sm cursor-pointer">
+                        ⇪ Upload Grades
+                    </button>
                 </form>
-            </div>
-        @endif
-
-        <!-- Uploaded Class Gradebook Table -->
-        <div class="bg-white rounded-3xl border border-slate-200/80 overflow-hidden shadow-xs">
-            <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
-                <div>
-                    <h3 class="font-bold text-slate-900 text-base">
-                        {{ $selectedClass->class_name ?? 'Class' }} — {{ $selectedQuarter }} Quarter Grade Summary (S.Y. {{ $schoolYear }})
-                    </h3>
-                    <p class="text-xs text-slate-500">
-                        Live synced with student report cards • Automatically updates when a new Excel sheet is uploaded
-                    </p>
-                </div>
-
-                <span class="text-xs font-bold text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-xl">
-                    Passing Standard: 75%
-                </span>
-            </div>
-
-            <div class="overflow-x-auto">
-                <table class="w-full text-left text-xs text-slate-700">
-                    <thead class="bg-slate-50 text-slate-500 uppercase tracking-wider text-[10px] border-b border-slate-200">
-                        <tr>
-                            <th class="py-3 px-4">#</th>
-                            <th class="py-3 px-4">Student Name</th>
-                            <th class="py-3 px-4">LRN</th>
-                            @foreach($subjects as $subj)
-                                <th class="py-3 px-3 text-center">{{ $subj }}</th>
-                            @endforeach
-                            <th class="py-3 px-4 text-center">Average</th>
-                            <th class="py-3 px-4 text-right">Card</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100">
-                        @forelse($students as $idx => $student)
-                            @php
-                                $studentGrades = $gradesByStudent->get($student->id) ?? collect();
-                                $numericValues = [];
-                                $subjectMap = [];
-                                foreach ($subjects as $subj) {
-                                    $val = $studentGrades->get($subj)?->quarterly_grade;
-                                    $subjectMap[$subj] = $val !== null ? (float) $val : null;
-                                    if ($val !== null) {
-                                        $numericValues[] = (float) $val;
-                                    }
-                                }
-                                $avg = count($numericValues) > 0
-                                    ? round(array_sum($numericValues) / count($numericValues), 1)
-                                    : null;
-                            @endphp
-                            <tr class="hover:bg-slate-50/80 transition">
-                                <td class="py-3.5 px-4 font-mono text-slate-400">{{ $idx + 1 }}</td>
-                                <td class="py-3.5 px-4 font-bold text-slate-900 whitespace-nowrap">
-                                    {{ $student->last_name }}, {{ $student->first_name }}
-                                </td>
-                                <td class="py-3.5 px-4 font-mono text-slate-500">{{ $student->lrn }}</td>
-
-                                @foreach($subjects as $subj)
-                                    @php $gVal = $subjectMap[$subj]; @endphp
-                                    <td class="py-3.5 px-3 text-center font-semibold">
-                                        @if($gVal !== null)
-                                            <span class="{{ $gVal >= 75 ? 'text-slate-800' : 'text-rose-600 font-bold' }}">
-                                                {{ $gVal }}
-                                            </span>
-                                        @else
-                                            <span class="text-slate-300">—</span>
-                                        @endif
-                                    </td>
-                                @endforeach
-
-                                <td class="py-3.5 px-4 text-center">
-                                    @if($avg !== null)
-                                        <span class="inline-block px-2.5 py-1 rounded-lg font-extrabold text-xs {{ $avg >= 75 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200' }}">
-                                            {{ $avg }}%
-                                        </span>
-                                    @else
-                                        <span class="text-slate-400 text-[11px]">No grades</span>
-                                    @endif
-                                </td>
-
-                                <td class="py-3.5 px-4 text-right whitespace-nowrap">
-                                    <button type="button" 
-                                            @click="openReportCard(@js([
-                                                'name' => $student->last_name . ', ' . $student->first_name,
-                                                'lrn' => $student->lrn,
-                                                'class_name' => $selectedClass->class_name ?? '',
-                                                'adviser' => trim($teacher->first_name . ' ' . $teacher->last_name),
-                                                'quarter' => $selectedQuarter . ' Quarter',
-                                                'subjects' => $subjectMap,
-                                                'average' => $avg,
-                                            ]))"
-                                            class="text-xs font-bold text-sky-600 hover:text-sky-700 hover:underline cursor-pointer">
-                                        Form 138
-                                    </button>
-                                </td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="{{ count($subjects) + 5 }}" class="py-8 text-center text-slate-400">
-                                    No students enrolled in this section.
-                                </td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
-            </div>
+            @endif
         </div>
 
-        <!-- Form 138 Preview Modal -->
-        <div x-show="showForm138Modal" 
-             x-transition.opacity 
-             @keydown.window.escape="showForm138Modal = false"
-             class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 select-none" 
-             style="display: none;">
-            
-            <div @click.away="showForm138Modal = false" 
-                 class="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border-4 border-slate-100 space-y-4 relative text-slate-800">
-                
-                <button @click="showForm138Modal = false" class="absolute top-4 right-5 text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">
-                    ✕
-                </button>
+        @if($isGrade1)
+            <!-- ========================================================= -->
+            <!-- GRADE 1 DESCRIPTIVE & A-E COMPETENCY MONITORING (SF9)     -->
+            <!-- ========================================================= -->
+            <div class="bg-purple-50/70 border border-purple-200 rounded-2xl p-4 text-xs text-purple-900 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <span class="font-extrabold">DepEd Grade 1 Performance Level Key:</span>
+                    <span class="ml-2"><strong>A</strong> = Advancing (Namumukod-tangi)</span> &bull;
+                    <span><strong>B</strong> = Benchmarking (Napapamalas)</span> &bull;
+                    <span><strong>C</strong> = Connecting (Natutungo)</span> &bull;
+                    <span><strong>D</strong> = Developing (Napapaunlad)</span> &bull;
+                    <span><strong>E</strong> = Emerging (Nagsisimula)</span>
+                </div>
+            </div>
 
-                <div class="text-center pb-3 border-b border-slate-200">
-                    <p class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Republic of the Philippines • Department of Education</p>
-                    <h3 class="text-base font-extrabold text-slate-900 mt-1">PROGRESS REPORT CARD (SF 9 / Form 138)</h3>
-                    <p class="text-xs text-slate-500 font-semibold">Ginatilan Elementary School • S.Y. {{ $schoolYear }}</p>
+            <form method="POST" action="{{ route('teacher.grades.grade1-narratives') }}" class="space-y-4">
+                @csrf
+                <input type="hidden" name="class_id" value="{{ $selectedClassId }}">
+                <input type="hidden" name="term" value="{{ $selectedQuarter }}">
+
+                <div class="space-y-4">
+                    @forelse($students as $student)
+                        @php
+                            $rep = $grade1ReportsByStudent->get($student->id);
+                        @endphp
+                        <div class="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-xs space-y-4">
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                                <div>
+                                    <span class="font-mono text-[11px] font-bold text-slate-400">{{ $student->lrn }}</span>
+                                    <h3 class="text-sm font-extrabold text-slate-900">
+                                        {{ $student->last_name }}, {{ $student->first_name }} {{ $student->middle_name }}
+                                    </h3>
+                                </div>
+                                <span class="text-[11px] font-bold text-purple-700 bg-purple-50 px-3 py-1 rounded-full">
+                                    {{ $termLabels[$selectedQuarter] }}
+                                </span>
+                            </div>
+
+                            <!-- 5 Core Competencies (A - E) -->
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                                @foreach($competencies as $field => $label)
+                                    <div>
+                                        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">{{ $label }}</label>
+                                        <select name="reports[{{ $student->id }}][{{ $field }}]"
+                                                class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800">
+                                            <option value="">— Select Level —</option>
+                                            @foreach(['A' => 'A - Advancing', 'B' => 'B - Benchmarking', 'C' => 'C - Connecting', 'D' => 'D - Developing', 'E' => 'E - Emerging'] as $code => $desc)
+                                                <option value="{{ $code }}" @selected(($rep?->$field) === $code)>{{ $desc }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                @endforeach
+                            </div>
+
+                            <!-- Narrative Progress Boxes -->
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-[11px] font-bold text-emerald-700 mb-1">
+                                        What your child can do (Mga Nagagawa)
+                                    </label>
+                                    <textarea name="reports[{{ $student->id }}][strengths]" rows="2"
+                                              placeholder="Describe skills the learner already demonstrates independently..."
+                                              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs">{{ $rep?->strengths }}</textarea>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-amber-700 mb-1">
+                                        What your child is learning to improve (Dapat Linangin)
+                                    </label>
+                                    <textarea name="reports[{{ $student->id }}][improvements]" rows="2"
+                                              placeholder="Describe areas currently developing and how parents can support..."
+                                              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs">{{ $rep?->improvements }}</textarea>
+                                </div>
+                            </div>
+                        </div>
+                    @empty
+                        <div class="bg-white rounded-3xl border border-slate-200 p-8 text-center text-xs text-slate-400">
+                            No students enrolled in this section yet.
+                        </div>
+                    @endforelse
                 </div>
 
-                <div class="bg-slate-50 p-3.5 rounded-2xl text-xs space-y-1">
-                    <p>Student Name: <strong class="text-slate-900" x-text="cardStudent?.name"></strong></p>
-                    <p>LRN: <strong class="font-mono text-slate-900" x-text="cardStudent?.lrn"></strong></p>
-                    <p>Grade & Section: <strong x-text="cardStudent?.class_name"></strong></p>
-                    <p>Adviser: <strong x-text="cardStudent?.adviser"></strong></p>
+                @if($students->isNotEmpty())
+                    <div class="flex justify-end">
+                        <button type="submit" class="px-6 py-3 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-md cursor-pointer">
+                            Save All Grade 1 Learner Reports ({{ $termLabels[$selectedQuarter] }})
+                        </button>
+                    </div>
+                @endif
+            </form>
+        @else
+            <!-- ========================================================= -->
+            <!-- GRADES 2 - 6 NUMERICAL SF9 MATRIX + DEPED DESCRIPTORS     -->
+            <!-- ========================================================= -->
+            <div class="bg-sky-50/70 border border-sky-200 rounded-2xl p-4 text-xs text-sky-900 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <span class="font-extrabold">DepEd Grading Scale:</span>
+                    <span class="ml-2"><strong>90–100</strong> Advancing (Passed)</span> &bull;
+                    <span><strong>80–89</strong> Benchmarking (Passed)</span> &bull;
+                    <span><strong>75–79</strong> Connecting (Passed)</span> &bull;
+                    <span><strong>65–74</strong> Developing (Failed)</span> &bull;
+                    <span><strong>0–64</strong> Emerging (Failed)</span>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-3xl border border-slate-200/80 overflow-hidden shadow-xs">
+                <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+                    <h2 class="font-extrabold text-base text-slate-900">
+                        {{ $selectedClass?->class_name }} — {{ $termLabels[$selectedQuarter] }}
+                    </h2>
+                    <span class="text-xs font-bold text-slate-500">{{ $students->count() }} Learners</span>
                 </div>
 
-                <div class="border rounded-2xl overflow-hidden text-xs">
-                    <table class="w-full text-left">
-                        <thead class="bg-slate-100 text-[10px] uppercase text-slate-600 font-bold">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs text-slate-700">
+                        <thead class="bg-slate-50 text-slate-500 uppercase text-[10px] border-b border-slate-200">
                             <tr>
-                                <th class="p-2.5">Learning Area</th>
-                                <th class="p-2.5 text-center" x-text="cardStudent?.quarter"></th>
-                                <th class="p-2.5 text-center">Remarks</th>
+                                <th class="py-3 px-4 sticky left-0 bg-slate-50 z-10">LRN</th>
+                                <th class="py-3 px-4 sticky left-28 bg-slate-50 z-10">Learner Name</th>
+                                @foreach($subjects as $subject)
+                                    <th class="py-3 px-3 text-center whitespace-nowrap">{{ $subject }}</th>
+                                @endforeach
+                                <th class="py-3 px-4 text-center">Term Avg</th>
+                                <th class="py-3 px-4 text-center">Descriptor</th>
+                                <th class="py-3 px-4 text-center">Remarks</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-slate-100 font-medium">
-                            <template x-for="(gradeVal, subjName) in (cardStudent?.subjects || {})" :key="subjName">
-                                <tr>
-                                    <td class="p-2.5" x-text="subjName"></td>
-                                    <td class="p-2.5 text-center font-bold text-teal-700" x-text="gradeVal !== null ? gradeVal : '—'"></td>
-                                    <td class="p-2.5 text-center font-bold"
-                                        :class="gradeVal === null ? 'text-slate-400' : (gradeVal >= 75 ? 'text-emerald-600' : 'text-rose-600')"
-                                        x-text="gradeVal === null ? 'Pending' : (gradeVal >= 75 ? 'Passed' : 'Failed')"></td>
+                        <tbody class="divide-y divide-slate-100">
+                            @forelse($students as $student)
+                                @php
+                                    $studentGrades = $gradesByStudent->get($student->id) ?? collect();
+                                    $numericValues = [];
+                                    foreach ($subjects as $subj) {
+                                        if (in_array($subj, ['Music and Arts', 'Physical Education and Health'], true) && $studentGrades->has('MAPEH')) {
+                                            continue;
+                                        }
+                                        $val = $studentGrades->get($subj)?->quarterly_grade;
+                                        if ($val !== null) {
+                                            $numericValues[] = (float) $val;
+                                        }
+                                    }
+                                    $termAvg = count($numericValues) > 0 ? round(array_sum($numericValues) / count($numericValues), 2) : null;
+                                    $descInfo = \App\Http\Controllers\TeacherController::getDepEdDescriptor($termAvg);
+                                @endphp
+                                <tr class="hover:bg-slate-50">
+                                    <td class="py-3 px-4 font-mono font-bold text-slate-600 sticky left-0 bg-white">{{ $student->lrn }}</td>
+                                    <td class="py-3 px-4 font-bold text-slate-900 whitespace-nowrap sticky left-28 bg-white">
+                                        {{ $student->last_name }}, {{ $student->first_name }}
+                                    </td>
+                                    @foreach($subjects as $subject)
+                                        @php
+                                            $gVal = $studentGrades->get($subject)?->quarterly_grade;
+                                        @endphp
+                                        <td class="py-3 px-3 text-center font-bold {{ $gVal !== null && $gVal < 75 ? 'text-rose-600' : 'text-slate-800' }}">
+                                            {{ $gVal !== null ? number_format((float) $gVal, 0) : '—' }}
+                                        </td>
+                                    @endforeach
+                                    <td class="py-3 px-4 text-center font-extrabold text-slate-900">
+                                        {{ $termAvg !== null ? number_format($termAvg, 2) : '—' }}
+                                    </td>
+                                    <td class="py-3 px-4 text-center">
+                                        @if($descInfo['descriptor'] !== '—')
+                                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold {{ $descInfo['passed'] ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-amber-50 text-amber-700 border border-amber-200' }}">
+                                                {{ $descInfo['descriptor'] }}
+                                            </span>
+                                        @else
+                                            <span class="text-slate-400">—</span>
+                                        @endif
+                                    </td>
+                                    <td class="py-3 px-4 text-center">
+                                        @if($descInfo['passed'] === true)
+                                            <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">Passed</span>
+                                        @elseif($descInfo['passed'] === false)
+                                            <span class="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">Failed</span>
+                                        @else
+                                            <span class="text-slate-400">—</span>
+                                        @endif
+                                    </td>
                                 </tr>
-                            </template>
+                            @empty
+                                <tr>
+                                    <td colspan="{{ count($subjects) + 5 }}" class="py-8 text-center text-slate-400">
+                                        No students enrolled in this section yet.
+                                    </td>
+                                </tr>
+                            @endforelse
                         </tbody>
                     </table>
                 </div>
-
-                <div class="flex items-center justify-end space-x-2 pt-2">
-                    <button type="button" @click="showForm138Modal = false" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 transition cursor-pointer">
-                        Close
-                    </button>
-                    <button type="button" @click="window.print()" class="px-5 py-2 rounded-xl bg-[#172554] text-white text-xs font-bold hover:bg-[#1e3a8a] transition cursor-pointer flex items-center space-x-1.5">
-                        <i class="fa-solid fa-print text-xs"></i>
-                        <span>Print Official Card</span>
-                    </button>
-                </div>
             </div>
-        </div>
+        @endif
 
-    </div>
-
+    </main>
 </x-teacher-layout>
