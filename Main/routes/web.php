@@ -2,11 +2,13 @@
 
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\Sf9ReportController;
 use App\Http\Controllers\Teacher\ClassSettingsController;
 use App\Http\Controllers\Teacher\EClassRecordController;
 use App\Http\Controllers\Teacher\MessageController;
 use App\Http\Controllers\Teacher\StudentController;
 use App\Http\Controllers\TeacherController;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -49,13 +51,15 @@ Route::middleware(['auth', 'verified', 'role:admin'])
         Route::get('/dashboard', [AdminController::class, 'dashboard'])
             ->name('dashboard');
 
-        // Teachers CRUD
+        // Teachers CRUD & Section Assignment
         Route::get('/teachers', [AdminController::class, 'teachers'])
             ->name('teachers.index');
         Route::post('/teachers', [AdminController::class, 'storeTeacher'])
             ->name('teachers.store');
         Route::put('/teachers/{teacherId}', [AdminController::class, 'updateTeacher'])
             ->name('teachers.update');
+        Route::post('/teachers/{teacherId}/assign-section', [AdminController::class, 'assignTeacherSection'])
+            ->name('teachers.assign-section');
         Route::delete('/teachers/{teacherId}', [AdminController::class, 'destroyTeacher'])
             ->name('teachers.destroy');
 
@@ -100,9 +104,11 @@ Route::middleware(['auth', 'verified', 'role:admin'])
         Route::delete('/schedules/{scheduleId}', [AdminController::class, 'destroySchedule'])
             ->name('schedules.destroy');
 
-        // School-Wide Academic Reports (1st - 3rd Quarter)
+        // School-Wide Academic Reports (1st - 3rd Term) & SF9 Print
         Route::get('/reports', [AdminController::class, 'reports'])
             ->name('reports.index');
+        Route::get('/students/{studentId}/sf9', [Sf9ReportController::class, 'adminShow'])
+            ->name('students.sf9');
     });
 
 /*
@@ -180,8 +186,6 @@ Route::middleware(['auth:teacher'])
         Route::post('/attendance', [TeacherController::class, 'saveAttendance'])
             ->name('attendance.store');
 
-
-
         // Assignments
         Route::get('/assignments', [TeacherController::class, 'assignments'])
             ->name('assignments.index');
@@ -195,7 +199,7 @@ Route::middleware(['auth:teacher'])
         Route::delete('/assignments/{assignmentId}', [TeacherController::class, 'destroyAssignment'])
             ->name('assignments.destroy');
 
-        // Grades (1st-3rd Quarter + Excel Upload)
+        // Grades (1st-3rd Term + Excel Upload + Grade 1 Narratives + SF9 Print)
         Route::get('/grades', [TeacherController::class, 'grades'])
             ->name('grades.index');
 
@@ -204,6 +208,12 @@ Route::middleware(['auth:teacher'])
 
         Route::post('/grades/upload', [TeacherController::class, 'uploadGradesExcel'])
             ->name('grades.upload');
+
+        Route::post('/grades/grade1-narratives', [TeacherController::class, 'saveGrade1Narratives'])
+            ->name('grades.grade1-narratives');
+
+        Route::get('/students/{studentId}/sf9', [Sf9ReportController::class, 'teacherShow'])
+            ->name('students.sf9');
 
         // Messages
         Route::get('/messages', [TeacherController::class, 'messages'])
@@ -258,7 +268,7 @@ Route::middleware(['auth:teacher'])
 
         })->name('messages.send');
 
-                // Mark incoming student messages as read
+        // Mark incoming student messages as read
         Route::post('/messages/{studentUserId}/read', function ($studentUserId) {
 
             $teacher = auth('teacher')->user();
@@ -365,9 +375,51 @@ Route::middleware(['auth', 'verified', 'role:student'])
             return view('student.dashboard');
         })->name('dashboard');
 
+        // Toggle Assignment Completion in Database
+        Route::post('/assignments/{assignmentId}/toggle', function ($assignmentId) {
+            $user = auth()->user();
+
+            $studentRecord = \App\Models\Student::when($user?->lrn, function ($q) use ($user) {
+                $q->where('lrn', $user->lrn);
+            }, function ($q) use ($user) {
+                $q->whereRaw("CONCAT(first_name, ' ', IFNULL(CONCAT(middle_name, ' '), ''), last_name) = ?", [$user?->name])
+                  ->orWhereRaw("CONCAT(first_name, ' ', last_name) = ?", [$user?->name]);
+            })->firstOrFail();
+
+            $assignment = \App\Models\Assignment::findOrFail($assignmentId);
+
+            $existing = DB::table('assignment_submissions')
+                ->where('assignment_id', $assignment->id)
+                ->where('student_id', $studentRecord->id)
+                ->first();
+
+            if ($existing) {
+                DB::table('assignment_submissions')
+                    ->where('id', $existing->id)
+                    ->delete();
+                $completed = false;
+            } else {
+                DB::table('assignment_submissions')->insert([
+                    'assignment_id' => $assignment->id,
+                    'student_id' => $studentRecord->id,
+                    'completed_at' => now(),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+                $completed = true;
+            }
+
+            return response()->json([
+                'completed' => $completed,
+            ]);
+        })->name('assignments.toggle');
+
         Route::get('/grades', function () {
             return view('student.grades');
         })->name('grades');
+
+        Route::get('/sf9', [Sf9ReportController::class, 'studentShow'])
+            ->name('sf9');
 
         // Fetch student-teacher conversation thread
         Route::get('/messages/thread', function () {

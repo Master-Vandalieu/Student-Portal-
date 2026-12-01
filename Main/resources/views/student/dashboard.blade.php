@@ -82,6 +82,19 @@
             ->latest()
             ->get()
         : collect();
+
+    // Load completed assignment IDs from database
+    $dbCompletedIds = $studentRecord
+        ? \Illuminate\Support\Facades\DB::table('assignment_submissions')
+            ->where('student_id', $studentRecord->id)
+            ->pluck('assignment_id')
+            ->map(fn ($id) => (int) $id)
+            ->values()
+        : collect();
+
+    $earnedStars = $classAssignments
+        ->whereIn('id', $dbCompletedIds)
+        ->sum('total_points');
 @endphp
 <body class="bg-skyBg min-h-screen text-darkText font-sans antialiased overflow-x-hidden"
       x-data="{ 
@@ -94,29 +107,44 @@
           showToast: false,
           teacherMessage: '',
           sendingMessage: false,
-          completedIds: JSON.parse(localStorage.getItem('gradely_completed_assignments_{{ $studentRecord?->id ?? 'guest' }}') || '[]'),
+          completedIds: @js($dbCompletedIds),
           totalAssignmentsCount: {{ $classAssignments->count() }},
-          stars: 125,
+          stars: {{ $earnedStars }},
           sidebarCollapsed: localStorage.getItem('gradely_student_sidebar_collapsed') === 'true',
           mobileSidebarOpen: false,
           showQuickFind: false,
           quickSearchQuery: '',
           isCompleted(id) {
-              return this.completedIds.includes(id);
+              return this.completedIds.includes(Number(id));
           },
-          toggleCompleted(id, points) {
-              if (this.completedIds.includes(id)) {
-                  this.completedIds = this.completedIds.filter(item => item !== id);
-                  this.stars = Math.max(0, this.stars - Number(points || 0));
-              } else {
-                  this.completedIds.push(id);
-                  this.stars += Number(points || 0);
+          async toggleCompleted(id, points) {
+              id = Number(id);
+              const token = document.head.querySelector('meta[name=csrf-token]').content;
+              const res = await fetch(`/student/assignments/${id}/toggle`, {
+                  method: 'POST',
+                  headers: {
+                      'Content-Type': 'application/json',
+                      'Accept': 'application/json',
+                      'X-CSRF-TOKEN': token
+                  }
+              });
+
+              if (res.ok) {
+                  const data = await res.json();
+                  if (data.completed) {
+                      if (!this.completedIds.includes(id)) {
+                          this.completedIds.push(id);
+                          this.stars += Number(points || 0);
+                      }
+                  } else {
+                      this.completedIds = this.completedIds.filter(item => item !== id);
+                      this.stars = Math.max(0, this.stars - Number(points || 0));
+                  }
               }
-              localStorage.setItem('gradely_completed_assignments_{{ $studentRecord?->id ?? 'guest' }}', JSON.stringify(this.completedIds));
           },
           get validCompletedCount() {
-              const currentIds = @js($classAssignments->pluck('id')->values());
-              return this.completedIds.filter(id => currentIds.includes(id)).length;
+              const currentIds = @js($classAssignments->pluck('id')->map(fn($id) => (int) $id)->values());
+              return this.completedIds.filter(id => currentIds.includes(Number(id))).length;
           },
           get progressPercent() {
               if (this.totalAssignmentsCount === 0) return 0;
@@ -510,72 +538,66 @@
                             </div>
                         </div>
 
-                        <!-- Right Column: Badges & Teachers -->
+                        <!-- Right Sidebar Cards (Grades + My Teacher) -->
                         <div class="flex flex-col gap-6">
-
-                            <!-- View My Grades Widget -->
-                            <div class="bg-teal-50 border-2 border-teal-200 p-5 rounded-3xl flex flex-col justify-between">
+                            <!-- View My Grades Card -->
+                            <div class="bg-emerald-50/80 border-2 border-emerald-200 p-6 rounded-3xl flex flex-col justify-between space-y-4">
                                 <div>
-                                    <div class="flex items-center justify-between mb-2">
-                                        <h3 class="font-bold text-base text-slate-800 flex items-center gap-2">
+                                    <div class="flex items-center justify-between gap-2 mb-2">
+                                        <h3 class="text-lg font-bold text-darkText flex items-center gap-2">
                                             <i class="fa-solid fa-graduation-cap text-teal-600"></i> View My Grades
                                         </h3>
-                                        <span class="bg-teal-600 text-white font-bold text-[10px] px-2.5 py-0.5 rounded-full uppercase">Report Card</span>
+                                        <span class="text-[10px] font-bold uppercase px-2.5 py-1 rounded-full bg-teal-600 text-white">Report Card</span>
                                     </div>
-                                    <p class="text-xs text-slate-600 mb-4">
+                                    <p class="text-xs text-gray-600">
                                         Check your quarterly grades and academic standing from 1st to 3rd Quarter.
                                     </p>
                                 </div>
 
-                                <a href="{{ route('student.grades') }}" 
-                                class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm py-2.5 px-4 rounded-xl text-center shadow-md hover:shadow-lg transition flex items-center justify-center gap-2">
-                                    <i class="fa-solid fa-file-invoice"></i>
+                                <a href="{{ route('student.grades') }}"
+                                   class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs py-3 px-4 rounded-2xl shadow-sm transition flex items-center justify-center gap-2">
+                                    <i class="fa-solid fa-file-lines"></i>
                                     <span>View Report Card</span>
                                 </a>
                             </div>
 
-                            <!-- Teacher Helper Widget -->
-                            <div class="bg-kidBlue/10 border-2 border-kidBlue/30 p-5 rounded-3xl">
-                                <h3 class="font-bold text-base text-darkText mb-3 flex items-center gap-2">
-                                    <i class="fa-solid fa-user-ninja text-kidBlue"></i> My Teacher
+                            <!-- My Teacher Card -->
+                            <div class="bg-sky-50/80 border-2 border-sky-200 p-6 rounded-3xl flex flex-col justify-between space-y-4">
+                                <h3 class="text-lg font-bold text-darkText flex items-center gap-2">
+                                    <i class="fa-solid fa-chalkboard-user text-kidBlue"></i> My Teacher
                                 </h3>
-                                <div class="bg-white p-3 rounded-2xl shadow-xs flex items-center justify-between border border-sky-100">
-                                    <div class="flex items-center space-x-3">
-                                        <img src="https://ui-avatars.com/api/?name={{ urlencode($adviserName) }}&background=38BDF8&color=fff&bold=true" 
-                                             alt="{{ $adviserName }}"
-                                             class="w-10 h-10 rounded-full object-cover border-2 border-kidBlue">
-                                        <div>
-                                            <h4 class="font-bold text-xs text-darkText">{{ $adviserName }}</h4>
-                                            <p class="text-[10px] text-gray-500">Homeroom Teacher ({{ $gradeLevel }} &bull; {{ $sectionName }})</p>
+
+                                <div class="bg-white p-3.5 rounded-2xl border border-sky-100 flex items-center justify-between gap-3 shadow-xs">
+                                    <div class="flex items-center gap-3 min-w-0">
+                                        <div class="w-11 h-11 rounded-full bg-sky-100 text-sky-700 font-bold text-sm flex items-center justify-center shrink-0">
+                                            {{ collect(explode(' ', $adviserName))->map(fn($w) => strtoupper(substr($w, 0, 1)))->take(2)->join('') ?: 'TR' }}
+                                        </div>
+                                        <div class="min-w-0">
+                                            <p class="font-bold text-sm text-darkText truncate">{{ $adviserName }}</p>
+                                            <p class="text-[11px] text-gray-500 truncate">Homeroom Teacher</p>
+                                            <p class="text-[11px] text-gray-400 truncate">({{ $gradeLevel }} &bull; {{ $sectionName }})</p>
                                         </div>
                                     </div>
-                                    <!-- Ask Help Button triggers Teacher Modal -->
-                                    @if($adviser)
-                                        <button @click="showTeacherModal = true" 
-                                                class="bg-kidBlue text-white font-bold text-xs px-3 py-1.5 rounded-xl hover:bg-sky-500 transition cursor-pointer shadow-sm">
-                                            Ask Help
-                                        </button>
-                                    @else
-                                        <span class="bg-slate-100 text-slate-400 font-bold text-[10px] px-2.5 py-1 rounded-xl">
-                                            Pending
-                                        </span>
-                                    @endif
+
+                                    <button type="button"
+                                            @click="showTeacherModal = true"
+                                            class="bg-kidBlue hover:bg-sky-500 text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-xs transition shrink-0 cursor-pointer">
+                                        Ask Help
+                                    </button>
                                 </div>
                             </div>
-
                         </div>
 
                     </div>
 
-                    <!-- School Footer -->
-                    <footer class="text-center text-xs text-gray-500 pt-2 border-t border-gray-100">
+                    <!-- Footer -->
+                    <footer class="text-center text-xs text-gray-400 pt-2">
                         Ginatilan Elementary School Student Portal &copy; 2026 &bull; Learning Made Fun!
                     </footer>
 
                 </div>
             </main>
         </div>
-
     </div>
 
 </body>

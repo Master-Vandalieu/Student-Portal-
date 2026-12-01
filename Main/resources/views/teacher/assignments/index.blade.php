@@ -145,6 +145,12 @@
             @forelse($assignments as $assignment)
                 @php
                     $totalStudents = $assignment->schoolClass?->students?->count() ?? 0;
+                    $completedCount = \Illuminate\Support\Facades\DB::table('assignment_submissions')
+                        ->where('assignment_id', $assignment->id)
+                        ->count();
+                    $completionPercent = $totalStudents > 0
+                        ? round(($completedCount / $totalStudents) * 100)
+                        : 0;
                 @endphp
                 <div x-show="(classFilter === 'all' || String(classFilter) === '{{ $assignment->class_id }}') && (statusFilter === 'all' || statusFilter === '{{ $assignment->status }}')"
                      class="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs hover:shadow-md transition space-y-4 flex flex-col justify-between group">
@@ -185,10 +191,10 @@
                         <div class="pt-2">
                             <div class="flex justify-between text-xs font-semibold mb-1">
                                 <span class="text-slate-500">Assigned Students</span>
-                                <span class="text-slate-900 font-bold">0 / {{ $totalStudents }} (0%)</span>
+                                <span class="text-slate-900 font-bold">{{ $completedCount }} / {{ $totalStudents }} ({{ $completionPercent }}%)</span>
                             </div>
                             <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                                <div class="bg-gradient-to-r from-orange-500 to-amber-500 h-2 rounded-full" style="width: 0%"></div>
+                                <div class="bg-gradient-to-r from-orange-500 to-amber-500 h-2 rounded-full transition-all duration-300" style="width: {{ $completionPercent }}%"></div>
                             </div>
                         </div>
                     </div>

@@ -7,6 +7,7 @@
         ? \App\Models\Student::with('schoolClass.teacher')->where('lrn', $modalUser->lrn)->first()
         : null;
     $modalTeacher = $modalStudent?->schoolClass?->teacher;
+    $classRoom = trim((string) ($modalStudent?->schoolClass?->room ?? ''));
 
     // Fetch live two-way messages between this student and their assigned teacher
     $initialChatMessages = ($modalStudent && $modalTeacher)
@@ -64,15 +65,15 @@
          isSending: false,
          pollTimer: null,
          scrollToBottom() {
-    this.$nextTick(() => {
-        requestAnimationFrame(() => {
-            const box = this.$refs.chatScrollBox;
-            if (box) {
-                box.scrollTop = box.scrollHeight;
-            }
-        });
-    });
-},
+             this.$nextTick(() => {
+                 requestAnimationFrame(() => {
+                     const box = this.$refs.chatScrollBox;
+                     if (box) {
+                         box.scrollTop = box.scrollHeight;
+                     }
+                 });
+             });
+         },
          async refreshThread() {
              try {
                  const res = await fetch('{{ route('student.messages.thread') }}', {
@@ -149,7 +150,7 @@
                     <h3 class="font-bold text-base text-darkText">{{ $teacherDisplayName }}</h3>
                     <p class="text-[11px] font-semibold text-sky-600 flex items-center gap-1.5">
                         <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>
-                        <span>Homeroom Teacher &bull; {{ $gradeDisplay }}</span>
+                        <span>Homeroom Teacher &bull; {{ $gradeDisplay }}{{ $classRoom !== '' ? ' • ' . $classRoom : '' }}</span>
                     </p>
                 </div>
             </div>
@@ -301,7 +302,9 @@
             </div>
             <div>
                 <h3 class="text-xl font-bold text-slate-800">Class Schedule</h3>
-                <p class="text-xs text-sky-600 font-bold uppercase tracking-wider">{{ $gradeDisplay }} &bull; Mon - Fri</p>
+                <p class="text-xs text-sky-600 font-bold uppercase tracking-wider">
+                    {{ $gradeDisplay }}{{ $classRoom !== '' ? ' • ' . $classRoom : '' }} &bull; Mon - Fri
+                </p>
             </div>
         </div>
 
@@ -327,10 +330,25 @@
                         $slotTeacher = $sched->teacher
                             ? trim($sched->teacher->first_name . ' ' . $sched->teacher->last_name)
                             : $teacherDisplayName;
+                        $slotRoom = trim((string) ($sched->room ?: $classRoom));
                     @endphp
                     <div class="flex items-center justify-between gap-2 p-3 rounded-2xl border {{ $theme['bg'] }}">
-                        <span class="font-bold {{ $theme['time'] }} shrink-0">{{ $sched->time_slot }}</span>
-                        <span class="font-bold text-slate-800 text-center">{{ $sched->subject }}</span>
+                        <div class="shrink-0">
+                            <span class="font-bold {{ $theme['time'] }} block">{{ $sched->time_slot }}</span>
+                            @if($sched->day_of_week)
+                                <span class="text-[10px] font-semibold text-slate-400">{{ $sched->day_of_week }}</span>
+                            @endif
+                        </div>
+
+                        <div class="text-center min-w-0">
+                            <span class="font-bold text-slate-800 block">{{ $sched->subject }}</span>
+                            @if($slotRoom !== '')
+                                <span class="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500 mt-0.5">
+                                    <i class="fa-solid fa-door-open text-[9px] text-sky-500"></i> {{ $slotRoom }}
+                                </span>
+                            @endif
+                        </div>
+
                         <span class="text-[10px] {{ $theme['pill'] }} px-2 py-0.5 rounded-full font-bold shrink-0">
                             {{ $slotTeacher }}
                         </span>

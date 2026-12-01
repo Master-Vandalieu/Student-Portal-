@@ -14,6 +14,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -21,9 +22,6 @@ use Throwable;
 
 class AdminController extends Controller
 {
-    /**
-     * Admin Master Dashboard
-     */
     public function dashboard(): View
     {
         $totalTeachers = Teacher::count();
@@ -62,9 +60,6 @@ class AdminController extends Controller
         ));
     }
 
-    /**
-     * Teacher Management Directory
-     */
     public function teachers(Request $request): View
     {
         $search = trim((string) $request->query('search', ''));
@@ -82,7 +77,12 @@ class AdminController extends Controller
             ->orderBy('first_name')
             ->get();
 
-        return view('admin.teachers.index', compact('teachers', 'search'));
+        $allClasses = SchoolClass::with('teacher')
+            ->orderBy('grade_level')
+            ->orderBy('section')
+            ->get();
+
+        return view('admin.teachers.index', compact('teachers', 'search', 'allClasses'));
     }
 
     public function storeTeacher(Request $request): RedirectResponse
@@ -97,15 +97,20 @@ class AdminController extends Controller
             'password' => ['required', 'string', 'min:6'],
         ]);
 
-        Teacher::create([
+        $data = [
             'employee_id' => $validated['employee_id'],
             'first_name' => $validated['first_name'],
             'middle_name' => $validated['middle_name'] ?? null,
             'last_name' => $validated['last_name'],
             'contact_number' => $validated['contact_number'] ?? null,
-            'address' => $validated['address'] ?? null,
             'password' => Hash::make($validated['password']),
-        ]);
+        ];
+
+        if (Schema::hasColumn('teachers', 'address')) {
+            $data['address'] = $validated['address'] ?? null;
+        }
+
+        Teacher::create($data);
 
         return back()->with('success', "Teacher {$validated['first_name']} {$validated['last_name']} (ID: {$validated['employee_id']}) registered successfully!");
     }
@@ -130,8 +135,11 @@ class AdminController extends Controller
             'middle_name' => $validated['middle_name'] ?? null,
             'last_name' => $validated['last_name'],
             'contact_number' => $validated['contact_number'] ?? null,
-            'address' => $validated['address'] ?? null,
         ];
+
+        if (Schema::hasColumn('teachers', 'address')) {
+            $data['address'] = $validated['address'] ?? null;
+        }
 
         if (! empty($validated['password'])) {
             $data['password'] = Hash::make($validated['password']);
@@ -140,6 +148,42 @@ class AdminController extends Controller
         $teacher->update($data);
 
         return back()->with('success', "Teacher {$teacher->first_name} {$teacher->last_name} updated successfully!");
+    }
+
+    public function assignTeacherSection(Request $request, int $teacherId): RedirectResponse
+    {
+        $teacher = Teacher::findOrFail($teacherId);
+
+        $validated = $request->validate([
+            'mode' => ['required', 'in:existing,new'],
+            'class_id' => ['required_if:mode,existing', 'nullable', 'exists:classes,id'],
+            'grade_level' => ['required_if:mode,new', 'nullable', 'string', 'max:50'],
+            'section' => ['required_if:mode,new', 'nullable', 'string', 'max:50'],
+            'school_year' => ['nullable', 'string', 'max:30'],
+            'room' => ['nullable', 'string', 'max:50'],
+        ]);
+
+        if ($validated['mode'] === 'existing' && ! empty($validated['class_id'])) {
+            $schoolClass = SchoolClass::findOrFail($validated['class_id']);
+            $schoolClass->update(['teacher_id' => $teacher->id]);
+
+            return back()->with('success', "Assigned {$schoolClass->class_name} to {$teacher->first_name} {$teacher->last_name}!");
+        }
+
+        $gradeLevel = trim((string) $validated['grade_level']);
+        $section = trim((string) $validated['section']);
+        $className = "{$gradeLevel} - {$section}";
+
+        SchoolClass::create([
+            'teacher_id' => $teacher->id,
+            'class_name' => $className,
+            'grade_level' => $gradeLevel,
+            'section' => $section,
+            'school_year' => trim((string) ($validated['school_year'] ?? '2026-2027')) ?: '2026-2027',
+            'room' => filled($validated['room'] ?? null) ? trim((string) $validated['room']) : null,
+        ]);
+
+        return back()->with('success', "Created & assigned {$className} to {$teacher->first_name} {$teacher->last_name}!");
     }
 
     public function destroyTeacher(int $teacherId): RedirectResponse
@@ -151,9 +195,6 @@ class AdminController extends Controller
         return back()->with('success', "Teacher {$name} removed from the system.");
     }
 
-    /**
-     * Class Sections & Teacher Assignment
-     */
     public function classes(): View
     {
         $classes = SchoolClass::with('teacher')
@@ -226,9 +267,6 @@ class AdminController extends Controller
         return back()->with('success', "Section {$name} deleted.");
     }
 
-    /**
-     * Student Master Enrollment & Section Placement
-     */
     public function students(Request $request): View
     {
         $search = trim((string) $request->query('search', ''));
@@ -274,7 +312,6 @@ class AdminController extends Controller
             'class_id' => $validated['class_id'],
         ]);
 
-        // Ensure a corresponding Student Portal login account exists
         $fullName = trim($validated['first_name'].' '.($validated['middle_name'] ? $validated['middle_name'].' ' : '').$validated['last_name']);
         $initialPassword = $validated['password'] ?: $validated['lrn'];
 
@@ -342,9 +379,6 @@ class AdminController extends Controller
         return back()->with('success', "Student {$name} removed.");
     }
 
-    /**
-     * Bulk Student Import - Upload & Preview
-     */
     public function studentsImport(): View
     {
         $classes = SchoolClass::with('teacher')
@@ -366,17 +400,11 @@ class AdminController extends Controller
     {
         $validated = $request->validate([
             'students_file' => ['required', 'file', 'extensions:csv,txt,xlsx,xls', 'max:5120'],
-            'grade_level' => ['required', 'string', 'max:50'],
-            'class_id' => ['required', 'integer', 'exists:classes,id'],
+            'grade_level' => ['nullable', 'string', 'max:50'],
+            'class_id' => ['nullable', 'integer', 'exists:classes,id'],
         ]);
 
-        $schoolClass = SchoolClass::findOrFail($validated['class_id']);
-
-        if (trim((string) $schoolClass->grade_level) !== trim((string) $validated['grade_level'])) {
-            return back()
-                ->withErrors(['class_id' => 'The selected section does not belong to the selected grade level.'])
-                ->withInput();
-        }
+        $defaultClassId = ! empty($validated['class_id']) ? (int) $validated['class_id'] : null;
 
         try {
             $rows = $importService->readStudentsFile($request->file('students_file'));
@@ -392,19 +420,28 @@ class AdminController extends Controller
                 ->withInput();
         }
 
-        $preparedRows = $importService->validateRows($rows, $schoolClass->id);
+        $preparedRows = $importService->validateRows($rows, $defaultClassId);
+
+        $hasErrors = collect($preparedRows)->contains(fn ($row) => ! empty($row['errors']));
+        if (! $hasErrors) {
+            $importedCount = $importService->importRows($preparedRows);
+            session()->forget('student_import_preview');
+
+            return redirect()->route('admin.students.index')
+                ->with('success', "All {$importedCount} students, sections, advisers, and portal accounts were generated and enrolled automatically!");
+        }
 
         session()->put('student_import_preview', [
             'token' => Str::random(40),
             'file_name' => $request->file('students_file')->getClientOriginalName(),
-            'class_id' => $schoolClass->id,
-            'grade_level' => $schoolClass->grade_level,
+            'class_id' => $defaultClassId,
+            'grade_level' => $validated['grade_level'] ?? '',
             'rows' => $preparedRows,
             'created_at' => now()->toDateTimeString(),
         ]);
 
         return redirect()->route('admin.students.import')
-            ->with('status', 'File parsed successfully. Review the rows below, correct any errors, then confirm enrollment.');
+            ->with('status', 'Some rows need attention. Review and fix the highlighted fields below.');
     }
 
     public function confirmStudentImport(Request $request, StudentImportService $importService): RedirectResponse
@@ -437,6 +474,12 @@ class AdminController extends Controller
                 'gender' => (string) ($row['gender'] ?? ''),
                 'date_of_birth' => (string) ($row['date_of_birth'] ?? ''),
                 'address' => (string) ($row['address'] ?? ''),
+                'grade_level' => (string) ($row['grade_level'] ?? ''),
+                'section' => (string) ($row['section'] ?? ''),
+                'teacher_name' => (string) ($row['teacher_name'] ?? ''),
+                'teacher_employee_id' => (string) ($row['teacher_employee_id'] ?? ''),
+                'school_year' => (string) ($row['school_year'] ?? '2026-2027'),
+                'room' => (string) ($row['room'] ?? ''),
                 'class_id' => (string) ($row['class_id'] ?? ($preview['class_id'] ?? '')),
             ];
         }
@@ -469,11 +512,8 @@ class AdminController extends Controller
 
         session()->forget('student_import_preview');
 
-        $schoolClass = SchoolClass::find($preview['class_id']);
-        $sectionName = $schoolClass?->class_name ? " into {$schoolClass->class_name}" : '';
-
         return redirect()->route('admin.students.index')
-            ->with('success', "{$importedCount} student(s) imported successfully{$sectionName}.");
+            ->with('success', "{$importedCount} student(s) imported successfully!");
     }
 
     public function cancelStudentImport(): RedirectResponse
@@ -484,9 +524,6 @@ class AdminController extends Controller
             ->with('status', 'Import preview cleared.');
     }
 
-    /**
-     * Download the CSV template for bulk student import.
-     */
     public function downloadStudentImportTemplate()
     {
         $headers = [
@@ -497,6 +534,12 @@ class AdminController extends Controller
             'Gender',
             'Date of Birth',
             'Address',
+            'Grade Level',
+            'Section',
+            'Teacher',
+            'Employee ID',
+            'School Year',
+            'Room',
         ];
 
         $filename = 'student_bulk_import_template.csv';
@@ -513,9 +556,6 @@ class AdminController extends Controller
         ]);
     }
 
-    /**
-     * Class Schedules Manager (Manual Entry -> Syncs to Student & Teacher Portals)
-     */
     public function schedules(Request $request): View
     {
         $classes = SchoolClass::with('teacher')->orderBy('grade_level')->orderBy('section')->get();
@@ -583,9 +623,6 @@ class AdminController extends Controller
             ->with('success', 'Schedule slot removed.');
     }
 
-    /**
-     * School-Wide Academic & Attendance Reports Monitor
-     */
     public function reports(Request $request): View
     {
         $classes = SchoolClass::with('teacher')->withCount('students')->orderBy('grade_level')->orderBy('section')->get();

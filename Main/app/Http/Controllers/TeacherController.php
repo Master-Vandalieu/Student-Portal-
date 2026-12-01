@@ -8,6 +8,7 @@ use App\Models\Student;
 use App\Models\Attendance;
 use App\Models\Assignment;
 use App\Models\Grade;
+use App\Models\Grade1TermReport;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
@@ -154,68 +155,65 @@ class TeacherController extends Controller
     /**
      * Save Attendance Roll Call
      */
-    
-public function saveAttendance(Request $request): RedirectResponse
-{
-    $teacher = $this->getTeacher();
+    public function saveAttendance(Request $request): RedirectResponse
+    {
+        $teacher = $this->getTeacher();
 
-    $validated = $request->validate([
-        'class_id' => 'required|exists:classes,id',
-        'attendance_date' => 'required|date',
-        'attendance' => 'required|array|min:1',
-        'attendance.*' => 'required|in:present,late,absent,excused',
-    ]);
+        $validated = $request->validate([
+            'class_id' => 'required|exists:classes,id',
+            'attendance_date' => 'required|date',
+            'attendance' => 'required|array|min:1',
+            'attendance.*' => 'required|in:present,late,absent,excused',
+        ]);
 
-    $classId = $validated['class_id'];
-    $date = $validated['attendance_date'];
-    $attendanceData = $validated['attendance'];
+        $classId = $validated['class_id'];
+        $date = $validated['attendance_date'];
+        $attendanceData = $validated['attendance'];
 
-    // Verify that this class belongs to the logged-in teacher.
-    $class = $teacher->classes()
-        ->whereKey($classId)
-        ->first();
+        $class = $teacher->classes()
+            ->whereKey($classId)
+            ->first();
 
-    abort_unless($class, 403);
+        abort_unless($class, 403);
 
-    // Verify that every submitted student belongs to this class.
-    $validStudentIds = $class->students()
-        ->pluck('students.id')
-        ->all();
+        $validStudentIds = $class->students()
+            ->pluck('students.id')
+            ->all();
 
-    $invalidStudentIds = array_diff(
-        array_keys($attendanceData),
-        $validStudentIds
-    );
+        $invalidStudentIds = array_diff(
+            array_keys($attendanceData),
+            $validStudentIds
+        );
 
-    abort_if(!empty($invalidStudentIds), 403,
-        'Some students do not belong to this class.'
-    );
+        abort_if(
+            ! empty($invalidStudentIds),
+            403,
+            'Some students do not belong to this class.'
+        );
 
-    // Create new records or update existing records.
-    foreach ($attendanceData as $studentId => $status) {
-        Attendance::updateOrCreate(
-            [
-                'student_id' => $studentId,
-                'attendance_date' => $date,
-            ],
-            [
-                'class_id' => $classId,
-                'teacher_id' => $teacher->id,
-                'status' => $status,
-            ]
+        foreach ($attendanceData as $studentId => $status) {
+            Attendance::updateOrCreate(
+                [
+                    'student_id' => $studentId,
+                    'attendance_date' => $date,
+                ],
+                [
+                    'class_id' => $classId,
+                    'teacher_id' => $teacher->id,
+                    'status' => $status,
+                ]
+            );
+        }
+
+        return redirect()->route('teacher.attendance.index', [
+            'class_id' => $classId,
+            'date' => $date,
+        ])->with(
+            'success',
+            'Attendance for ' . date('F d, Y', strtotime($date)) . ' saved successfully!'
         );
     }
 
-    return redirect()->route('teacher.attendance.index', [
-        'class_id' => $classId,
-        'date' => $date,
-    ])->with(
-        'success',
-        'Attendance for ' . date('F d, Y', strtotime($date)) . ' saved successfully!'
-    );
-}
-
-   
     /**
      * Assignments Management
      */
@@ -310,12 +308,105 @@ public function saveAttendance(Request $request): RedirectResponse
     }
 
     /**
-     * Grades & Reports Matrix (1st-3rd Quarter + Excel Upload)
+     * Resolve DepEd SF9 learning areas and descriptor rules based on Grade Level.
+     */
+    protected function getDepEdCurriculumForGrade(?string $gradeLevel): array
+    {
+        $normalized = strtolower(trim((string) $gradeLevel));
+
+        if (str_contains($normalized, 'grade 1') || $normalized === '1') {
+            return [
+                'is_grade1' => true,
+                'subjects' => [],
+                'competencies' => [
+                    'reading_literacy' => 'Reading and Literacy',
+                    'language' => 'Language',
+                    'mathematics' => 'Mathematics',
+                    'gmrc' => 'Good Manners and Right Conduct (GMRC)',
+                    'makabansa' => 'Makabansa',
+                ],
+            ];
+        }
+
+        if (str_contains($normalized, 'grade 2') || $normalized === '2') {
+            return [
+                'is_grade1' => false,
+                'subjects' => [
+                    'Filipino',
+                    'English',
+                    'Mathematics',
+                    'MAKABANSA',
+                    'GMRC',
+                ],
+                'competencies' => [],
+            ];
+        }
+
+        if (str_contains($normalized, 'grade 3') || $normalized === '3') {
+            return [
+                'is_grade1' => false,
+                'subjects' => [
+                    'Filipino',
+                    'English',
+                    'Mathematics',
+                    'Science',
+                    'MAKABANSA',
+                    'GMRC',
+                ],
+                'competencies' => [],
+            ];
+        }
+
+        // Grades 4 - 6
+        return [
+            'is_grade1' => false,
+            'subjects' => [
+                'Filipino',
+                'English',
+                'Mathematics',
+                'Science',
+                'Araling Panlipunan (AP)',
+                'GMRC/Values Education',
+                'EPP / TLE',
+                'MAPEH',
+                'Music and Arts',
+                'Physical Education and Health',
+            ],
+            'competencies' => [],
+        ];
+    }
+
+    /**
+     * DepEd Three-Term SF9 Performance Descriptor & Remarks
+     */
+    public static function getDepEdDescriptor(?float $grade): array
+    {
+        if ($grade === null) {
+            return ['descriptor' => '—', 'remarks' => '—', 'passed' => null];
+        }
+        if ($grade >= 90) {
+            return ['descriptor' => 'Advancing', 'remarks' => 'Passed', 'passed' => true];
+        }
+        if ($grade >= 80) {
+            return ['descriptor' => 'Benchmarking', 'remarks' => 'Passed', 'passed' => true];
+        }
+        if ($grade >= 75) {
+            return ['descriptor' => 'Connecting', 'remarks' => 'Passed', 'passed' => true];
+        }
+        if ($grade >= 65) {
+            return ['descriptor' => 'Developing', 'remarks' => 'Failed', 'passed' => false];
+        }
+
+        return ['descriptor' => 'Emerging', 'remarks' => 'Failed', 'passed' => false];
+    }
+
+    /**
+     * Grades & Reports Matrix (DepEd Three-Term SF9 + Excel Upload + Grade 1 Narratives)
      */
     public function grades(Request $request): View
     {
         $teacher = $this->getTeacher();
-        $classes = $teacher->classes()->orderBy('class_name')->get();
+        $classes = $teacher->classes()->orderBy('grade_level')->orderBy('section')->get();
 
         $selectedClassId = $request->query('class_id', $classes->first()->id ?? null);
         $selectedQuarter = in_array($request->query('quarter'), ['1st', '2nd', '3rd'])
@@ -330,24 +421,26 @@ public function saveAttendance(Request $request): RedirectResponse
             ? $selectedClass->students()->orderBy('last_name')->orderBy('first_name')->get()
             : collect();
 
-        $subjects = [
-            'Mathematics',
-            'Science',
-            'English',
-            'Filipino',
-            'Araling Panlipunan',
-            'MAPEH',
-            'EsP',
-            'Mother Tongue',
-        ];
+        $curriculum = $this->getDepEdCurriculumForGrade($selectedClass?->grade_level);
+        $isGrade1 = $curriculum['is_grade1'];
+        $subjects = $curriculum['subjects'];
+        $competencies = $curriculum['competencies'];
 
-        $gradesByStudent = $selectedClassId
+        $gradesByStudent = ($selectedClassId && ! $isGrade1)
             ? Grade::where('class_id', $selectedClassId)
                 ->where('quarter', $selectedQuarter)
                 ->where('school_year', $schoolYear)
                 ->get()
                 ->groupBy('student_id')
                 ->map(fn ($items) => $items->keyBy('subject'))
+            : collect();
+
+        $grade1ReportsByStudent = ($selectedClassId && $isGrade1)
+            ? Grade1TermReport::where('class_id', $selectedClassId)
+                ->where('term', $selectedQuarter)
+                ->where('school_year', $schoolYear)
+                ->get()
+                ->keyBy('student_id')
             : collect();
 
         return view('teacher.grades.index', compact(
@@ -357,14 +450,78 @@ public function saveAttendance(Request $request): RedirectResponse
             'selectedClassId',
             'selectedQuarter',
             'schoolYear',
+            'isGrade1',
             'subjects',
+            'competencies',
             'students',
-            'gradesByStudent'
+            'gradesByStudent',
+            'grade1ReportsByStudent'
         ));
     }
 
     /**
-     * Download Pre-filled Excel/CSV Grading Sheet Template for the Section & Quarter
+     * Save Grade 1 Descriptive Narratives & A-E Competency Ratings (Term 1 - Term 3)
+     */
+    public function saveGrade1Narratives(Request $request): RedirectResponse
+    {
+        $teacher = $this->getTeacher();
+
+        $validated = $request->validate([
+            'class_id' => ['required', 'integer'],
+            'term' => ['required', 'in:1st,2nd,3rd'],
+            'reports' => ['required', 'array'],
+            'reports.*.strengths' => ['nullable', 'string', 'max:2000'],
+            'reports.*.improvements' => ['nullable', 'string', 'max:2000'],
+            'reports.*.reading_literacy' => ['nullable', 'in:A,B,C,D,E'],
+            'reports.*.language' => ['nullable', 'in:A,B,C,D,E'],
+            'reports.*.mathematics' => ['nullable', 'in:A,B,C,D,E'],
+            'reports.*.gmrc' => ['nullable', 'in:A,B,C,D,E'],
+            'reports.*.makabansa' => ['nullable', 'in:A,B,C,D,E'],
+        ]);
+
+        $schoolClass = $teacher->classes()->whereKey($validated['class_id'])->firstOrFail();
+        $validStudentIds = $schoolClass->students()->pluck('students.id')->all();
+        $schoolYear = '2026-2027';
+
+        foreach ($validated['reports'] as $studentId => $entry) {
+            if (! in_array((int) $studentId, $validStudentIds, true)) {
+                continue;
+            }
+
+            Grade1TermReport::updateOrCreate(
+                [
+                    'student_id' => (int) $studentId,
+                    'term' => $validated['term'],
+                    'school_year' => $schoolYear,
+                ],
+                [
+                    'class_id' => $schoolClass->id,
+                    'teacher_id' => $teacher->id,
+                    'strengths' => $entry['strengths'] ?? null,
+                    'improvements' => $entry['improvements'] ?? null,
+                    'reading_literacy' => $entry['reading_literacy'] ?? null,
+                    'language' => $entry['language'] ?? null,
+                    'mathematics' => $entry['mathematics'] ?? null,
+                    'gmrc' => $entry['gmrc'] ?? null,
+                    'makabansa' => $entry['makabansa'] ?? null,
+                ]
+            );
+        }
+
+        $termLabel = match ($validated['term']) {
+            '1st' => 'Term 1',
+            '2nd' => 'Term 2',
+            '3rd' => 'Term 3',
+        };
+
+        return redirect()->route('teacher.grades.index', [
+            'class_id' => $schoolClass->id,
+            'quarter' => $validated['term'],
+        ])->with('success', "Grade 1 descriptive report saved for {$schoolClass->class_name} ({$termLabel})!");
+    }
+
+    /**
+     * Download Pre-filled Excel/CSV Grading Sheet Template matching DepEd Grade-Level Subjects
      */
     public function downloadGradeTemplate(Request $request)
     {
@@ -377,17 +534,58 @@ public function saveAttendance(Request $request): RedirectResponse
 
         $schoolClass = $teacher->classes()->whereKey($classId)->firstOrFail();
         $students = $schoolClass->students()->orderBy('last_name')->orderBy('first_name')->get();
+        $curriculum = $this->getDepEdCurriculumForGrade($schoolClass->grade_level);
 
-        $subjects = [
-            'Mathematics',
-            'Science',
-            'English',
-            'Filipino',
-            'Araling Panlipunan',
-            'MAPEH',
-            'EsP',
-            'Mother Tongue',
-        ];
+        $termSlug = match ($quarter) {
+            '1st' => 'Term_1',
+            '2nd' => 'Term_2',
+            '3rd' => 'Term_3',
+        };
+
+        if ($curriculum['is_grade1']) {
+            $existingReports = Grade1TermReport::where('class_id', $schoolClass->id)
+                ->where('term', $quarter)
+                ->where('school_year', '2026-2027')
+                ->get()
+                ->keyBy('student_id');
+
+            $filename = str_replace(' ', '_', $schoolClass->class_name) . "_{$termSlug}_DepEd_SF9.csv";
+
+            return response()->streamDownload(function () use ($students, $existingReports) {
+                $handle = fopen('php://output', 'w');
+                fwrite($handle, "\xEF\xBB\xBF");
+                fputcsv($handle, [
+                    'LRN',
+                    'Student Name',
+                    'Reading and Literacy (A-E)',
+                    'Language (A-E)',
+                    'Mathematics (A-E)',
+                    'GMRC (A-E)',
+                    'Makabansa (A-E)',
+                    'What Your Child Can Do (Mga Nagagawa)',
+                    'What Your Child Is Learning to Improve (Dapat Linangin)',
+                ]);
+
+                foreach ($students as $student) {
+                    $rep = $existingReports->get($student->id);
+                    fputcsv($handle, [
+                        $student->lrn,
+                        $student->last_name . ', ' . $student->first_name,
+                        $rep?->reading_literacy ?? '',
+                        $rep?->language ?? '',
+                        $rep?->mathematics ?? '',
+                        $rep?->gmrc ?? '',
+                        $rep?->makabansa ?? '',
+                        $rep?->strengths ?? '',
+                        $rep?->improvements ?? '',
+                    ]);
+                }
+
+                fclose($handle);
+            }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }
+
+        $subjects = $curriculum['subjects'];
 
         $existingGrades = Grade::where('class_id', $schoolClass->id)
             ->where('quarter', $quarter)
@@ -396,7 +594,7 @@ public function saveAttendance(Request $request): RedirectResponse
             ->groupBy('student_id')
             ->map(fn ($items) => $items->keyBy('subject'));
 
-        $filename = str_replace(' ', '_', $schoolClass->class_name) . "_{$quarter}_Quarter_Grades.csv";
+        $filename = str_replace(' ', '_', $schoolClass->class_name) . "_{$termSlug}_DepEd_Grades.csv";
 
         return response()->streamDownload(function () use ($students, $subjects, $existingGrades) {
             $handle = fopen('php://output', 'w');
@@ -427,7 +625,7 @@ public function saveAttendance(Request $request): RedirectResponse
     }
 
     /**
-     * Upload & Import Grades from Excel/CSV File
+     * Upload & Import Grades (or Grade 1 Narratives & Ratings) from Excel/CSV File
      */
     public function uploadGradesExcel(Request $request): RedirectResponse
     {
@@ -442,6 +640,7 @@ public function saveAttendance(Request $request): RedirectResponse
         $schoolClass = $teacher->classes()->whereKey($validated['class_id'])->firstOrFail();
         $quarter = $validated['quarter'];
         $schoolYear = '2026-2027';
+        $curriculum = $this->getDepEdCurriculumForGrade($schoolClass->grade_level);
 
         $file = $request->file('grades_file');
         $extension = strtolower($file->getClientOriginalExtension());
@@ -454,7 +653,7 @@ public function saveAttendance(Request $request): RedirectResponse
             rewind($handle);
 
             while (($data = fgetcsv($handle, 0, $delimiter)) !== false) {
-                if (!empty($data)) {
+                if (! empty($data)) {
                     $data[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $data[0]);
                     $rows[] = $data;
                 }
@@ -502,7 +701,7 @@ public function saveAttendance(Request $request): RedirectResponse
                             }
                             $rowValues[$colIndex] = $val;
                         }
-                        if (!empty($rowValues)) {
+                        if (! empty($rowValues)) {
                             $maxCol = max(array_keys($rowValues));
                             $normalized = [];
                             for ($c = 0; $c <= $maxCol; $c++) {
@@ -522,10 +721,55 @@ public function saveAttendance(Request $request): RedirectResponse
 
         if (count($rows) < 2) {
             return back()->withErrors([
-                'grades_file' => 'The uploaded file is empty or missing student grade rows.',
+                'grades_file' => 'The uploaded file is empty or missing student rows.',
             ]);
         }
 
+        $studentsByLrn = $schoolClass->students()->get()->keyBy(fn ($s) => trim((string) $s->lrn));
+        $importedCount = 0;
+
+        // Grade 1 Descriptive + A-E Competency Import
+        if ($curriculum['is_grade1']) {
+            foreach (array_slice($rows, 1) as $row) {
+                $lrn = trim((string) ($row[0] ?? ''));
+                if ($lrn === '' || ! $studentsByLrn->has($lrn)) {
+                    continue;
+                }
+
+                $student = $studentsByLrn->get($lrn);
+                $cleanLetter = fn ($v) => in_array(strtoupper(trim((string) $v)), ['A', 'B', 'C', 'D', 'E'], true)
+                    ? strtoupper(trim((string) $v))
+                    : null;
+
+                Grade1TermReport::updateOrCreate(
+                    [
+                        'student_id' => $student->id,
+                        'term' => $quarter,
+                        'school_year' => $schoolYear,
+                    ],
+                    [
+                        'class_id' => $schoolClass->id,
+                        'teacher_id' => $teacher->id,
+                        'reading_literacy' => $cleanLetter($row[2] ?? ''),
+                        'language' => $cleanLetter($row[3] ?? ''),
+                        'mathematics' => $cleanLetter($row[4] ?? ''),
+                        'gmrc' => $cleanLetter($row[5] ?? ''),
+                        'makabansa' => $cleanLetter($row[6] ?? ''),
+                        'strengths' => filled($row[7] ?? null) ? trim((string) $row[7]) : null,
+                        'improvements' => filled($row[8] ?? null) ? trim((string) $row[8]) : null,
+                    ]
+                );
+
+                $importedCount++;
+            }
+
+            return redirect()->route('teacher.grades.index', [
+                'class_id' => $schoolClass->id,
+                'quarter' => $quarter,
+            ])->with('success', "Successfully imported {$importedCount} Grade 1 learner report(s)!");
+        }
+
+        // Grades 2 - 6 Numerical Subject Grades Import
         $headers = array_map(fn ($h) => trim((string) $h), $rows[0]);
         $subjectColumns = [];
         for ($i = 2; $i < count($headers); $i++) {
@@ -536,16 +780,13 @@ public function saveAttendance(Request $request): RedirectResponse
 
         if (empty($subjectColumns)) {
             return back()->withErrors([
-                'grades_file' => 'No subject columns found. Please use the provided Excel/CSV template.',
+                'grades_file' => 'No subject columns found. Please use the provided DepEd SF9 template.',
             ]);
         }
 
-        $studentsByLrn = $schoolClass->students()->get()->keyBy(fn ($s) => trim((string) $s->lrn));
-        $importedCount = 0;
-
         foreach (array_slice($rows, 1) as $row) {
             $lrn = trim((string) ($row[0] ?? ''));
-            if ($lrn === '' || !$studentsByLrn->has($lrn)) {
+            if ($lrn === '' || ! $studentsByLrn->has($lrn)) {
                 continue;
             }
 
@@ -553,12 +794,12 @@ public function saveAttendance(Request $request): RedirectResponse
 
             foreach ($subjectColumns as $colIdx => $subjectName) {
                 $rawGrade = trim((string) ($row[$colIdx] ?? ''));
-                if ($rawGrade === '' || !is_numeric($rawGrade)) {
+                if ($rawGrade === '' || ! is_numeric($rawGrade)) {
                     continue;
                 }
 
                 $numericGrade = round((float) $rawGrade, 2);
-                $remarks = $numericGrade >= 75 ? 'Passed' : 'Failed';
+                $descInfo = self::getDepEdDescriptor($numericGrade);
 
                 Grade::updateOrCreate(
                     [
@@ -575,7 +816,7 @@ public function saveAttendance(Request $request): RedirectResponse
                         'quarterly_assessment' => $numericGrade,
                         'initial_grade' => $numericGrade,
                         'quarterly_grade' => $numericGrade,
-                        'remarks' => $remarks,
+                        'remarks' => $descInfo['remarks'],
                     ]
                 );
 
@@ -586,7 +827,7 @@ public function saveAttendance(Request $request): RedirectResponse
         return redirect()->route('teacher.grades.index', [
             'class_id' => $schoolClass->id,
             'quarter' => $quarter,
-        ])->with('success', "Successfully imported {$importedCount} subject grade(s) for {$schoolClass->class_name} ({$quarter} Quarter)!");
+        ])->with('success', "Successfully imported {$importedCount} subject grade(s) for {$schoolClass->class_name}!");
     }
 
     /**

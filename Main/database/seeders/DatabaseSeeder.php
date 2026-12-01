@@ -20,7 +20,7 @@ class DatabaseSeeder extends Seeder
     {
         // 1. School Admin Account
         User::updateOrCreate(
-            ['email' => 'admin@gradely.edu.ph'],
+            ['email' => 'andmi@gradely.edu.ph'],
             [
                 'name' => 'School Admin',
                 'role' => 'admin',
