@@ -54,4 +54,22 @@ class SchoolClass extends Model
     {
         return $this->hasMany(AssessmentActivity::class, 'class_id');
     }
+
+    // A class can have multiple assignments.
+public function assignments(): HasMany
+{
+    return $this->hasMany(Assignment::class, 'class_id');
+}
+
+// A class can have multiple schedules.
+public function schedules(): HasMany
+{
+    return $this->hasMany(Schedule::class, 'class_id');
+}
+
+// A class can have multiple Grade 1 term reports.
+public function grade1TermReports(): HasMany
+{
+    return $this->hasMany(Grade1TermReport::class, 'class_id');
+}
 }

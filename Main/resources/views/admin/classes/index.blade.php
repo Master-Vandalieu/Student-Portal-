@@ -130,7 +130,10 @@
                                        class="text-xs font-bold text-indigo-600 hover:underline">
                                         Schedule
                                     </a>
-                                    <form method="POST" action="{{ route('admin.classes.destroy', $c->id) }}" onsubmit="return confirm('Delete section {{ $c->class_name }}?')" class="inline">
+                                    <form method="POST"
+      action="{{ route('admin.classes.destroy', $c->id) }}"
+      onsubmit="return confirm('Are you sure you want to delete {{ $c->class_name }}? This action is only allowed if the class has no students, grades, attendance, assignments, schedules, or other academic records.')"
+      class="inline">
                                         @csrf
                                         @method('DELETE')
                                         <button type="submit" class="text-xs font-bold text-rose-600 hover:underline cursor-pointer">Delete</button>

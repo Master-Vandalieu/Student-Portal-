@@ -116,13 +116,15 @@
                                     {{ $s->last_name }}, {{ $s->first_name }} {{ $s->middle_name }}
                                 </td>
                                 <td class="py-3.5 px-4">
-                                    @if($s->schoolClass)
-                                        <span class="inline-block px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-bold">
-                                            {{ $s->schoolClass->class_name }}
-                                        </span>
-                                    @else
-                                        <span class="text-slate-400">Unassigned</span>
-                                    @endif
+                                   @if($s->schoolClass)
+    <span class="inline-block px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-bold">
+        {{ $s->schoolClass->class_name }}
+    </span>
+@else
+    <span class="inline-block px-2.5 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200 text-[10px] font-bold">
+        Dropped
+    </span>
+@endif
                                 </td>
                                 <td class="py-3.5 px-4 text-slate-600 font-medium">
                                     {{ $s->schoolClass?->teacher ? $s->schoolClass->teacher->first_name . ' ' . $s->schoolClass->teacher->last_name : '—' }}

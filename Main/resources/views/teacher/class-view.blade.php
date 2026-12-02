@@ -12,23 +12,7 @@
                     <h1 class="text-xl font-extrabold text-slate-900">
                         {{ $class->class_name }}
                     </h1>
-                    <form
-    method="POST"
-    action="{{ route('teacher.class-settings.destroy', $class->id) }}"
-    onsubmit="return confirm('Are you sure you want to delete this class? This action cannot be undone.');"
-    class="mt-3"
->
-    @csrf
-    @method('DELETE')
 
-    <button
-        type="submit"
-        class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition"
-    >
-        <i class="fa-solid fa-trash"></i>
-        Delete Class
-    </button>
-</form>
                     <p class="text-xs font-semibold text-slate-500 mt-1">
                         Class Information and Student List
                     </p>
@@ -169,7 +153,7 @@
                                         No students enrolled yet.
                                     </p>
                                     <p class="text-xs text-slate-400 mt-1">
-                                        Use Add Student from Class Settings to enroll students.
+                                        Student enrollment and class assignments are managed by the school administrator.
                                     </p>
                                 </td>
                             </tr>

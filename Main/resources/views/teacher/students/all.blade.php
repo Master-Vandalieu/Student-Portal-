@@ -3,6 +3,12 @@
 <div
     x-data="{
         activeModalStudent: null,
+        showDropStudentModal: false,
+        dropStudent: {
+            id: null,
+            name: '',
+            formId: null
+        },
         showAddStudentModal: false,
         showStudentDetailModal: false,
         showEditStudentModal: false,
@@ -100,28 +106,28 @@
         <!-- Filters & Search Toolbar -->
         <div class="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-xs space-y-4">
             <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                
+
                 <!-- Search Form -->
                 <form method="GET" action="{{ route('teacher.my-students') }}" class="flex-1 max-w-md relative">
                     @if(request('class'))
                         <input type="hidden" name="class" value="{{ request('class') }}">
                     @endif
                     <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-                    <input type="text" 
-                           name="search" 
-                           value="{{ $search }}" 
-                           placeholder="Search by student name or LRN..." 
+                    <input type="text"
+                           name="search"
+                           value="{{ $search }}"
+                           placeholder="Search by student name or LRN..."
                            class="w-full pl-9 pr-4 py-2.5 rounded-2xl border border-slate-200 text-xs font-medium placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500 bg-slate-50 focus:bg-white transition">
                 </form>
 
                 <!-- Class Filter Pills -->
                 <div class="flex flex-wrap items-center gap-1.5">
-                    <a href="{{ route('teacher.my-students') }}" 
+                    <a href="{{ route('teacher.my-students') }}"
                        class="px-3 py-1.5 rounded-xl text-xs font-bold transition {{ !$classFilter ? 'bg-[#172554] text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
                         All Classes ({{ $classes->sum('students_count') }})
                     </a>
                     @foreach($classes as $c)
-                        <a href="{{ route('teacher.my-students') }}?class={{ urlencode($c->class_name) }}" 
+                        <a href="{{ route('teacher.my-students') }}?class={{ urlencode($c->class_name) }}"
                            class="px-3 py-1.5 rounded-xl text-xs font-bold transition {{ $classFilter === $c->class_name ? 'bg-[#00adef] text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
                             {{ $c->class_name }}
                         </a>
@@ -226,20 +232,26 @@
                             <span>Edit</span>
                         </button>
 
-                        <!-- Delete Student -->
-                        <form method="POST"
-                              action="{{ route('teacher.students.remove', $student->id) }}"
-                              onsubmit="return confirm('Delete {{ addslashes($student->first_name . ' ' . $student->last_name) }} and their login account? This cannot be undone.');"
-                              class="inline">
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit"
-                                    class="text-xs font-bold text-red-600 hover:text-red-700 transition flex items-center space-x-1 cursor-pointer">
-                                <i class="fa-solid fa-trash-can"></i>
-                                <span>Delete</span>
-                            </button>
-                        </form>
+                      <!-- Drop Student -->
+<form method="POST"
+      id="drop-student-form-{{ $student->id }}"
+      action="{{ route('teacher.students.drop', $student->id) }}"
+      class="inline">
+    @csrf
+    @method('DELETE')
 
+    <button type="button"
+            @click="
+                dropStudent.id = {{ $student->id }};
+                dropStudent.name = @js($student->first_name . ' ' . $student->last_name);
+                dropStudent.formId = 'drop-student-form-{{ $student->id }}';
+                showDropStudentModal = true;
+            "
+            class="text-xs font-bold text-orange-600 hover:text-orange-700 transition flex items-center space-x-1 cursor-pointer">
+        <i class="fa-solid fa-user-minus"></i>
+        <span>Drop Student</span>
+    </button>
+</form>
                         <button
                             type="button"
                             @click="$dispatch('open-message', {
@@ -262,15 +274,15 @@
 
         <!-- Student Profile Modal -->
         <template x-teleport="body">
-            <div x-show="showStudentDetailModal" 
-                 x-transition.opacity 
+            <div x-show="showStudentDetailModal"
+                 x-transition.opacity
                  @keydown.window.escape="showStudentDetailModal = false"
-                 class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 select-none" 
+                 class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 select-none"
                  style="display: none;">
-                
-                <div @click.away="showStudentDetailModal = false" 
+
+                <div @click.away="showStudentDetailModal = false"
                      class="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl border-4 border-slate-100 space-y-4 relative text-slate-800 transform transition-all">
-                    
+
                     <button @click="showStudentDetailModal = false" class="absolute top-4 right-5 text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">
                         ✕
                     </button>
@@ -620,6 +632,65 @@
                 </div>
             </div>
         </template>
+
+                <!-- Drop Student Confirmation Modal -->
+        <div
+            x-show="showDropStudentModal"
+            x-cloak
+            class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 p-4"
+            @keydown.escape.window="showDropStudentModal = false"
+        >
+            <div
+                @click.outside="showDropStudentModal = false"
+                x-transition
+                class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            >
+                <div class="flex items-center gap-3 mb-4">
+                    <div class="flex h-12 w-12 items-center justify-center rounded-full bg-orange-100 text-orange-600">
+                        <i class="fa-solid fa-user-minus text-xl"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-800">Drop Student?</h2>
+                        <p class="text-xs text-slate-500">Confirm class removal</p>
+                    </div>
+                </div>
+
+                <p class="text-sm text-slate-600 mb-3">
+                    Are you sure you want to drop
+                    <strong class="text-slate-800" x-text="dropStudent.name"></strong>
+                    from your class?
+                </p>
+
+                <div class="rounded-xl border border-orange-200 bg-orange-50 p-3 mb-5">
+                    <p class="text-xs text-orange-800">
+                        <i class="fa-solid fa-circle-info mr-1"></i>
+                        Their student account, grades, attendance, and existing records will be preserved. Only their class assignment will be removed.
+                    </p>
+                </div>
+
+                <div class="flex justify-end gap-2">
+                    <button
+                        type="button"
+                        @click="showDropStudentModal = false"
+                        class="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100"
+                    >
+                        Cancel
+                    </button>
+
+                    <button
+                        type="button"
+                        @click="
+                            const form = document.getElementById(dropStudent.formId);
+                            if (form) form.submit();
+                        "
+                        class="rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-orange-700"
+                    >
+                        <i class="fa-solid fa-user-minus mr-1"></i>
+                        Confirm Drop
+                    </button>
+                </div>
+            </div>
+        </div>
 
     </div>
 </div>

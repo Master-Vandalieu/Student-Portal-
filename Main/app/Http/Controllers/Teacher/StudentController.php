@@ -145,8 +145,8 @@ class StudentController extends Controller
             ->with('success', 'Student information updated successfully.');
     }
 
-    /**
-     * Delete a student and their linked login account.
+       /**
+     * Drop a student from the teacher's class without deleting their records.
      */
     public function removeFromClass($studentId)
     {
@@ -157,14 +157,13 @@ class StudentController extends Controller
             ->whereIn('class_id', $teacher->classes()->pluck('id'))
             ->firstOrFail();
 
-        DB::transaction(function () use ($student) {
-            User::where('lrn', $student->lrn)
-                ->where('role', 'student')
-                ->delete();
+        $student->update([
+            'class_id' => null,
+        ]);
 
-            $student->delete();
-        });
-
-        return back()->with('success', 'Student and login credentials deleted successfully.');
+        return back()->with(
+            'success',
+            'Student dropped from your class successfully. Their account and records were preserved.'
+        );
     }
 }

@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
-    return view('welcome');
+return view('welcome');
 });
 
 /*
@@ -306,19 +306,9 @@ Route::middleware(['auth:teacher'])
 
         })->name('messages.read');
 
-        // Class Settings
-        Route::get('/class-settings', [ClassSettingsController::class, 'index'])
-            ->name('class-settings');
-
-        Route::post('/class-settings', [ClassSettingsController::class, 'store'])
-            ->name('class-settings.store');
-
-        Route::put('/class-settings/{classId}', [ClassSettingsController::class, 'update'])
-            ->name('class-settings.update');
-
-        // Delete Class
-        Route::delete('/class-settings/{classId}', [ClassSettingsController::class, 'destroy'])
-            ->name('class-settings.destroy');
+        // My Classroom - View assigned classes only
+Route::get('/class-settings', [ClassSettingsController::class, 'index'])
+    ->name('class-settings');
 
         // Student Enrollment
         Route::post('/my-students', [StudentController::class, 'store'])
@@ -328,9 +318,9 @@ Route::middleware(['auth:teacher'])
         Route::put('/my-students/{studentId}', [StudentController::class, 'update'])
             ->name('students.update');
 
-        // Remove Student from Class
-        Route::delete('/my-students/{studentId}', [StudentController::class, 'removeFromClass'])
-            ->name('students.remove');
+        // Drop Student from Class (preserves student account and records)
+Route::delete('/my-students/{studentId}', [StudentController::class, 'removeFromClass'])
+    ->name('students.drop');
 
         /*
         |--------------------------------------------------------------------------
@@ -546,5 +536,4 @@ Route::middleware('auth')->group(function () {
     Route::delete('/profile', [ProfileController::class, 'destroy'])
         ->name('profile.destroy');
 });
-
 require __DIR__.'/auth.php';

@@ -228,7 +228,7 @@
                 </div>
             </div>
 
-            <!-- 3. CLASS SETTINGS -->
+            <!-- 3. MY CLASSROOM-->
             <div class="relative group">
                 <a href="{{ route('teacher.class-settings') }}"
                    class="flex items-center rounded-xl transition duration-200 font-medium text-sm cursor-pointer {{ $active === 'class-settings' ? 'bg-[#1b2b42] text-white shadow-xs border border-white/10' : 'text-slate-300 hover:text-white hover:bg-white/5' }}"
@@ -238,13 +238,13 @@
                         <span class="w-5 h-5 shrink-0 flex items-center justify-center">
                             <i class="fa-solid fa-gear text-base {{ $active === 'class-settings' ? 'text-sky-400' : 'text-slate-300 group-hover:text-white' }}"></i>
                         </span>
-                        <span x-show="!sidebarCollapsed" class="whitespace-nowrap tracking-wide">Class Settings</span>
+                       <span x-show="!sidebarCollapsed" class="whitespace-nowrap tracking-wide">My Classroom</span>
                     </div>
                 </a>
 
                 <div x-show="sidebarCollapsed"
                      class="opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-200 absolute left-full top-1/2 -translate-y-1/2 ml-3 bg-[#0d1624] text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xl border border-slate-700 whitespace-nowrap z-50 flex items-center">
-                    <span>Class Settings</span>
+                    <span>My Classroom</span>
                     <div class="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-[#0d1624] border-l border-b border-slate-700 transform rotate-45"></div>
                 </div>
             </div>
@@ -384,10 +384,10 @@
                      style="display: none;">
                     <a href="{{ route('teacher.grades.index') }}" class="block py-1.5 text-teal-300 hover:text-white font-medium transition">
                         📊 Class Gradebook
-                    </a>
-                    <a href="{{ route('teacher.grades.index') }}?quarter=q1" class="block py-1.5 text-slate-300 hover:text-white transition">
-                        🥇 Quarter 1 Records
-                    </a>
+                    <a href="{{ route('teacher.grades.index', ['quarter' => '1st']) }}"
+   class="block py-1.5 text-teal-300 hover:text-white font-medium transition">
+    🥇 Quarter 1 Records
+</a>
                 </div>
 
                 <div x-show="sidebarCollapsed" 

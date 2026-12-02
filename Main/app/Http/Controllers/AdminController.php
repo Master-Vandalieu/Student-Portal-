@@ -19,6 +19,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Throwable;
+use Illuminate\Support\Facades\DB;
 
 class AdminController extends Controller
 {
@@ -88,22 +89,43 @@ class AdminController extends Controller
     public function storeTeacher(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'employee_id' => ['required', 'string', 'max:50', 'unique:teachers,employee_id'],
-            'first_name' => ['required', 'string', 'max:100'],
-            'middle_name' => ['nullable', 'string', 'max:100'],
-            'last_name' => ['required', 'string', 'max:100'],
-            'contact_number' => ['nullable', 'string', 'max:30'],
-            'address' => ['nullable', 'string', 'max:255'],
-            'password' => ['required', 'string', 'min:6'],
+        'employee_id' => [
+            'required',
+            'string',
+            'max:50',
+            'unique:teachers,employee_id',
+            'unique:users,username',
+        ],
+        'first_name' => ['required', 'string', 'max:100'],
+        'middle_name' => ['nullable', 'string', 'max:100'],
+        'last_name' => ['required', 'string', 'max:100'],
+        'contact_number' => ['nullable', 'string', 'max:30'],
+        'address' => ['nullable', 'string', 'max:255'],
+        'password' => ['required', 'string', 'min:6'],
+    ]);
+
+    DB::transaction(function () use ($validated) {
+
+        // Create the linked user account.
+        $user = User::create([
+            'name' => trim(
+                $validated['first_name'] . ' ' . $validated['last_name']
+            ),
+            'username' => $validated['employee_id'],
+            'email' => null,
+            'role' => 'teacher',
+            'password' => $validated['password'],
         ]);
 
+        // Create the teacher profile linked to that account.
         $data = [
+            'user_id' => $user->id,
             'employee_id' => $validated['employee_id'],
             'first_name' => $validated['first_name'],
             'middle_name' => $validated['middle_name'] ?? null,
             'last_name' => $validated['last_name'],
             'contact_number' => $validated['contact_number'] ?? null,
-            'password' => Hash::make($validated['password']),
+            'password' => $validated['password'],
         ];
 
         if (Schema::hasColumn('teachers', 'address')) {
@@ -111,9 +133,13 @@ class AdminController extends Controller
         }
 
         Teacher::create($data);
+    });
 
-        return back()->with('success', "Teacher {$validated['first_name']} {$validated['last_name']} (ID: {$validated['employee_id']}) registered successfully!");
-    }
+    return back()->with(
+        'success',
+        "Teacher {$validated['first_name']} {$validated['last_name']} (ID: {$validated['employee_id']}) registered successfully!"
+    );
+}
 
     public function updateTeacher(Request $request, int $teacherId): RedirectResponse
     {
@@ -259,13 +285,32 @@ class AdminController extends Controller
     }
 
     public function destroyClass(int $classId): RedirectResponse
-    {
-        $schoolClass = SchoolClass::findOrFail($classId);
-        $name = $schoolClass->class_name;
-        $schoolClass->delete();
+{
+    $schoolClass = SchoolClass::findOrFail($classId);
 
-        return back()->with('success', "Section {$name} deleted.");
+    $hasRecords =
+        $schoolClass->students()->exists() ||
+        $schoolClass->attendances()->exists() ||
+        $schoolClass->grades()->exists() ||
+        $schoolClass->gradingConfigurations()->exists() ||
+        $schoolClass->assessmentActivities()->exists() ||
+        $schoolClass->assignments()->exists() ||
+        $schoolClass->schedules()->exists() ||
+        $schoolClass->grade1TermReports()->exists();
+
+    if ($hasRecords) {
+        return back()->with(
+            'error',
+            'This class cannot be deleted because it contains student, academic, assignment, or schedule records. Preserve the class records instead.'
+        );
     }
+
+    $name = $schoolClass->class_name;
+
+    $schoolClass->delete();
+
+    return back()->with('success', "Section {$name} deleted successfully.");
+}
 
     public function students(Request $request): View
     {
@@ -301,6 +346,7 @@ class AdminController extends Controller
             'gender' => ['nullable', 'string', 'max:20'],
             'class_id' => ['required', 'exists:classes,id'],
             'password' => ['nullable', 'string', 'min:6'],
+
         ]);
 
         $student = Student::create([
@@ -399,50 +445,72 @@ class AdminController extends Controller
     public function previewStudentImport(Request $request, StudentImportService $importService): RedirectResponse
     {
         $validated = $request->validate([
-            'students_file' => ['required', 'file', 'extensions:csv,txt,xlsx,xls', 'max:5120'],
-            'grade_level' => ['nullable', 'string', 'max:50'],
-            'class_id' => ['nullable', 'integer', 'exists:classes,id'],
-        ]);
+        'students_file' => ['required', 'file', 'extensions:csv,txt,xlsx,xls', 'max:5120'],
+        'grade_level' => ['nullable', 'string', 'max:50'],
+        'class_id' => ['nullable', 'integer', 'exists:classes,id'],
+    ]);
 
-        $defaultClassId = ! empty($validated['class_id']) ? (int) $validated['class_id'] : null;
+    $defaultClassId = ! empty($validated['class_id'])
+        ? (int) $validated['class_id']
+        : null;
 
-        try {
-            $rows = $importService->readStudentsFile($request->file('students_file'));
-        } catch (\RuntimeException $exception) {
+    // Ensure the selected section belongs to the selected grade level.
+    if ($defaultClassId && ! empty($validated['grade_level'])) {
+        $selectedClass = SchoolClass::find($defaultClassId);
+
+        if (
+            $selectedClass &&
+            strcasecmp(
+                trim((string) $selectedClass->grade_level),
+                trim($validated['grade_level'])
+            ) !== 0
+        ) {
             return back()
-                ->withErrors(['students_file' => $exception->getMessage()])
-                ->withInput();
-        } catch (Throwable $exception) {
-            report($exception);
-
-            return back()
-                ->withErrors(['students_file' => 'The file could not be read. Make sure it is a valid Excel (.xlsx) or CSV file.'])
+                ->withErrors([
+                    'class_id' => 'The selected section must belong to the selected grade level.',
+                ])
                 ->withInput();
         }
-
-        $preparedRows = $importService->validateRows($rows, $defaultClassId);
-
-        $hasErrors = collect($preparedRows)->contains(fn ($row) => ! empty($row['errors']));
-        if (! $hasErrors) {
-            $importedCount = $importService->importRows($preparedRows);
-            session()->forget('student_import_preview');
-
-            return redirect()->route('admin.students.index')
-                ->with('success', "All {$importedCount} students, sections, advisers, and portal accounts were generated and enrolled automatically!");
-        }
-
-        session()->put('student_import_preview', [
-            'token' => Str::random(40),
-            'file_name' => $request->file('students_file')->getClientOriginalName(),
-            'class_id' => $defaultClassId,
-            'grade_level' => $validated['grade_level'] ?? '',
-            'rows' => $preparedRows,
-            'created_at' => now()->toDateTimeString(),
-        ]);
-
-        return redirect()->route('admin.students.import')
-            ->with('status', 'Some rows need attention. Review and fix the highlighted fields below.');
     }
+
+    try {
+        $rows = $importService->readStudentsFile($request->file('students_file'));
+    } catch (\RuntimeException $exception) {
+        return back()
+            ->withErrors(['students_file' => $exception->getMessage()])
+            ->withInput();
+    } catch (Throwable $exception) {
+        report($exception);
+
+        return back()
+            ->withErrors([
+                'students_file' => 'The file could not be read. Make sure it is a valid Excel (.xlsx) or CSV file.',
+            ])
+            ->withInput();
+    }
+
+    $preparedRows = $importService->validateRows($rows, $defaultClassId);
+
+    $hasErrors = collect($preparedRows)->contains(
+        fn ($row) => ! empty($row['errors'])
+    );
+
+    session()->put('student_import_preview', [
+        'token' => Str::random(40),
+        'file_name' => $request->file('students_file')->getClientOriginalName(),
+        'class_id' => $defaultClassId,
+        'grade_level' => $validated['grade_level'] ?? '',
+        'rows' => $preparedRows,
+    ]);
+
+    return redirect()->route('admin.students.import')
+        ->with(
+            'status',
+            $hasErrors
+                ? 'Needs correction: review and fix the highlighted fields below.'
+                : 'Review Imported Students before confirming the import.'
+        );
+}
 
     public function confirmStudentImport(Request $request, StudentImportService $importService): RedirectResponse
     {
